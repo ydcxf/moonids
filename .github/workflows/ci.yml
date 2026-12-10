@@ -9,6 +9,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install MoonBit
@@ -25,3 +26,8 @@ jobs:
           moon info
           test -z "$(git status --porcelain -- '**/pkg.generated.mbti' pkg.generated.mbti)"
       - run: moon build --target wasm
+      - name: Run the documented CLI examples
+        run: |
+          moon run cmd/main -- check examples/demo.rules --vars examples/vars.json
+          moon run cmd/main -- run examples/demo.rules examples/packets.json --vars examples/vars.json --summary
+          moon run cmd/main
