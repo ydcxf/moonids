@@ -8,7 +8,7 @@ pub(all) struct Location {
 
 ///|
 #derive(Debug)
-pub suberror ParseError {
+pub(all) suberror ParseError {
   Invalid(Location, String)
 }
 

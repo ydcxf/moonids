@@ -1,0 +1,38 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ydcxf/moonids/matcher"
+
+import {
+  "ydcxf/moonids/packet",
+  "ydcxf/moonids/prefilter",
+  "ydcxf/moonids/rules",
+}
+
+// Values
+pub fn compile_rule(@rules.Rule, @rules.Variables) -> CompiledRule raise @rules.ParseError
+
+pub fn is_supported_keyword(String) -> Bool
+
+pub fn read_sid(@rules.Rule) -> UInt32 raise @rules.ParseError
+
+pub fn supports_action(String) -> Bool
+
+pub fn supports_protocol(String) -> Bool
+
+pub fn unsupported_variant(@rules.Keyword) -> String?
+
+// Errors
+
+// Types and methods
+type CompiledRule
+pub fn CompiledRule::fast_pattern(Self, Int32) -> @prefilter.Pattern?
+pub fn CompiledRule::id(Self) -> UInt32
+pub fn CompiledRule::inspect_packet(Self, @packet.Packet, String, @rules.Ip, @rules.Ip) -> @packet.Alert?
+
+type Engine
+pub fn Engine::from_rules(ArrayView[CompiledRule]) -> Self
+pub fn Engine::inspect(Self, @packet.Packet) -> Array[@packet.Alert] raise @rules.ParseError
+pub fn Engine::rule_count(Self) -> Int32
+
+// Type aliases
+
+// Traits
