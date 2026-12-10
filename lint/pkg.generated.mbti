@@ -1,0 +1,51 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ydcxf/moonids/lint"
+
+import {
+  "moonbitlang/core/debug",
+  "ydcxf/moonids/matcher",
+  "ydcxf/moonids/rules",
+}
+
+// Values
+pub fn check(String, @rules.Variables) -> Report
+
+pub fn inventory(String) -> Inventory
+
+// Errors
+
+// Types and methods
+pub(all) struct Inventory {
+  parsed_count : Int32
+  syntax_errors : Array[@rules.Diagnostic]
+  supported_keywords : Map[String, Int32]
+  unsupported_keywords : Map[String, Int32]
+  unsupported_actions : Map[String, Int32]
+  unsupported_protocols : Map[String, Int32]
+  rules_using_unsupported_features : Int32
+}
+
+#derive(@debug.Debug)
+pub(all) struct Issue {
+  level : Level
+  location : @rules.Location
+  message : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Level {
+  Error
+  Unsupported
+  Warning
+}
+
+pub(all) struct Report {
+  parsed_count : Int32
+  compiled : Array[@matcher.CompiledRule]
+  issues : Array[Issue]
+}
+pub fn Report::can_run(Self, skip_unsupported? : Bool) -> Bool
+
+// Type aliases
+
+// Traits

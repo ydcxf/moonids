@@ -2,22 +2,40 @@
 package "ydcxf/moonids"
 
 import {
+  "ydcxf/moonids/lint",
+  "ydcxf/moonids/matcher",
   "ydcxf/moonids/packet",
+  "ydcxf/moonids/rules",
 }
 
 // Values
+pub fn load(String, @rules.Variables, skip_unsupported? : Bool) -> RuleSet
 
 // Errors
 
 // Types and methods
+pub(all) struct RuleSet {
+  parsed_count : Int32
+  compiled_count : Int32
+  issues : Array[@lint.Issue]
+  engine : @matcher.Engine?
+}
 
 // Type aliases
 pub using @packet {type Alert}
+
+pub using @matcher {type Engine}
+
+pub using @lint {type Issue}
+
+pub using @lint {type Level}
 
 pub using @packet {type Packet}
 
 pub using @packet {type Protocol}
 
 pub using @packet {type Span}
+
+pub using @rules {type Variables}
 
 // Traits

@@ -1,3 +1,6 @@
 import {
+  "ydcxf/moonids/lint",
+  "ydcxf/moonids/matcher",
   "ydcxf/moonids/packet",
+  "ydcxf/moonids/rules",
 }
