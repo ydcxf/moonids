@@ -1,0 +1,78 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ydcxf/moonids/rules"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn decode_content(Token) -> Bytes raise ParseError
+
+pub fn decode_quoted(Token) -> String raise ParseError
+
+pub fn parse(String) -> ParseReport
+
+// Errors
+#derive(@debug.Debug)
+pub suberror ParseError {
+  Invalid(Location, String)
+}
+
+// Types and methods
+#derive(@debug.Debug)
+pub(all) struct Diagnostic {
+  location : Location
+  message : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Direction {
+  Forward
+  Both
+}
+
+#derive(@debug.Debug)
+pub(all) struct Header {
+  action : Token
+  protocol : Token
+  src_ip : Token
+  src_port : Token
+  direction : Direction
+  dest_ip : Token
+  dest_port : Token
+}
+
+#derive(@debug.Debug)
+pub(all) struct Keyword {
+  name : String
+  value : Token?
+  location : Location
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Location {
+  line : Int32
+  column : Int32
+}
+
+#derive(@debug.Debug)
+pub(all) struct ParseReport {
+  rules : Array[Rule]
+  diagnostics : Array[Diagnostic]
+}
+
+#derive(@debug.Debug)
+pub(all) struct Rule {
+  header : Header
+  keywords : Array[Keyword]
+}
+
+#derive(@debug.Debug)
+pub(all) struct Token {
+  text : String
+  location : Location
+}
+
+// Type aliases
+
+// Traits
