@@ -1,0 +1,22 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ydcxf/moonids/prefilter"
+
+// Values
+pub fn fold_ascii(Byte) -> Byte
+
+// Errors
+
+// Types and methods
+type Index
+pub fn Index::candidates(Self, Bytes) -> Array[Int32]
+pub fn Index::new(ArrayView[Pattern]) -> Self
+
+pub(all) struct Pattern {
+  bytes : Bytes
+  nocase : Bool
+  rule_index : Int32
+}
+
+// Type aliases
+
+// Traits
