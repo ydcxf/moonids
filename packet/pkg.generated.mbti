@@ -1,0 +1,52 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ydcxf/moonids/packet"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(@debug.Debug)
+pub(all) struct Alert {
+  sid : UInt32
+  gid : UInt32
+  rev : UInt32
+  msg : String
+  category : String
+  severity : Int32
+  matches : Array[Span]
+}
+
+#derive(@debug.Debug)
+pub(all) struct Packet {
+  timestamp : String
+  protocol : Protocol
+  src_ip : String
+  src_port : Int32?
+  dest_ip : String
+  dest_port : Int32?
+  payload : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Protocol {
+  Tcp
+  Udp
+  Icmp
+  Icmpv6
+}
+pub fn Protocol::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Span {
+  start : Int32
+  end : Int32
+}
+
+// Type aliases
+
+// Traits

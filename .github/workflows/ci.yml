@@ -1,0 +1,27 @@
+name: MoonIDS CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MoonBit
+        run: |
+          curl --fail --silent --show-error --location https://cli.moonbitlang.com/install/unix.sh --output "$RUNNER_TEMP/moon-install.sh"
+          bash "$RUNNER_TEMP/moon-install.sh"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - run: moon version --all
+      - run: moon check --deny-warn
+      - run: moon test --deny-warn
+      - run: moon fmt --check
+      - name: Check public interfaces
+        run: |
+          moon info
+          test -z "$(git status --porcelain -- '**/pkg.generated.mbti' pkg.generated.mbti)"
+      - run: moon build --target wasm

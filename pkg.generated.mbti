@@ -1,0 +1,23 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ydcxf/moonids"
+
+import {
+  "ydcxf/moonids/packet",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+pub using @packet {type Alert}
+
+pub using @packet {type Packet}
+
+pub using @packet {type Protocol}
+
+pub using @packet {type Span}
+
+// Traits
