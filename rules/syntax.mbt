@@ -190,6 +190,44 @@ fn Cursor::read_value(self : Cursor) -> Token raise ParseError {
 }
 
 ///|
+/// Locate the quoted slash-delimited value without interpreting any regex operators.
+fn Cursor::pcre_value(self : Cursor) -> Token? raise ParseError {
+  let start = self.index
+  let location = self.location()
+  if self.peek() == Some('!') {
+    self.index += 1
+    self.skip_spaces()
+  }
+  if self.peek() != Some('"') ||
+    self.chars.get(self.index + 1).map(c => c.value) != Some('/') {
+    self.index = start
+    return None
+  }
+  self.index += 2
+  while self.peek() is Some(ch) {
+    self.index += 1
+    match ch {
+      '\\' if self.peek() is Some(_) => self.index += 1
+      '/' => {
+        while self.peek() is Some('a'..<='z' | 'A'..<='Z') {
+          self.index += 1
+        }
+        if self.peek() == Some('"') {
+          self.index += 1
+          let end = self.index
+          self.skip_spaces()
+          if self.peek() == Some(';') {
+            return Some(self.token(start, end, location))
+          }
+        }
+      }
+      _ => ()
+    }
+  }
+  raise Invalid(location, "unterminated slash-delimited regex")
+}
+
+///|
 fn Cursor::keyword(self : Cursor) -> Keyword raise ParseError {
   let start = self.index
   let location = self.location()
@@ -203,7 +241,15 @@ fn Cursor::keyword(self : Cursor) -> Keyword raise ParseError {
   self.skip_spaces()
   let value = if self.peek() == Some(':') {
     self.index += 1
-    Some(self.read_value())
+    self.skip_spaces()
+    if name == "pcre" {
+      match self.pcre_value() {
+        Some(value) => Some(value)
+        None => Some(self.read_value())
+      }
+    } else {
+      Some(self.read_value())
+    }
   } else {
     None
   }

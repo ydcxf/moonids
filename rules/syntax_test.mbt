@@ -208,3 +208,22 @@ test "unbalanced parentheses in metadata produce a diagnostic" {
   assert_eq(report.diagnostics.length(), 1)
   assert_eq(report.rules.length(), 0)
 }
+
+///|
+test "slash-delimited regex remains opaque to the rule scanner" {
+  let source =
+    #|alert tcp any any -> any any (pcre:"/report(")?\/demo/i"; sid:1;)
+  let report = @rules.parse(source)
+  assert_eq(report.rules.length(), 1)
+  assert_eq(report.diagnostics.length(), 0)
+  assert_eq(report.rules[0].keywords[0].name, "pcre")
+}
+
+///|
+test "unterminated slash-delimited regex reports the option" {
+  let source =
+    #|alert tcp any any -> any any (pcre:"/report"; sid:1;)
+  let report = @rules.parse(source)
+  assert_eq(report.diagnostics.length(), 1)
+  assert_eq(report.diagnostics[0].message, "unterminated slash-delimited regex")
+}
