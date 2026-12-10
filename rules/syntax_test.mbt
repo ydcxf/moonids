@@ -189,3 +189,22 @@ test "preserves value and header spans" {
   assert_eq(value.location.column, 40)
   assert_eq(@rules.decode_quoted(value), "hello; world")
 }
+
+///|
+test "unquoted metadata can contain balanced parentheses" {
+  let source = "alert tcp any any -> any any (metadata:tag demo_(example); sid:1;)"
+  let report = @rules.parse(source)
+  assert_eq(report.diagnostics.length(), 0)
+  guard report.rules[0].keywords[0].value is Some(value) else {
+    fail("missing metadata")
+  }
+  assert_eq(value.text, "tag demo_(example)")
+}
+
+///|
+test "unbalanced parentheses in metadata produce a diagnostic" {
+  let source = "alert tcp any any -> any any (metadata:tag demo_(example; sid:1;)"
+  let report = @rules.parse(source)
+  assert_eq(report.diagnostics.length(), 1)
+  assert_eq(report.rules.length(), 0)
+}

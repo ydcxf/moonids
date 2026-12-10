@@ -154,10 +154,11 @@ fn Cursor::read_value(self : Cursor) -> Token raise ParseError {
   let start = self.index
   let location = self.location()
   let mut in_quote = false
+  let mut nesting = 0
   let mut escaped = false
   let mut end = start
   while self.peek() is Some(c) {
-    if !in_quote && (c == ';' || c == ')') {
+    if !in_quote && (c == ';' || (c == ')' && nesting == 0)) {
       break
     }
     if escaped {
@@ -166,6 +167,10 @@ fn Cursor::read_value(self : Cursor) -> Token raise ParseError {
       escaped = true
     } else if c == '"' {
       in_quote = !in_quote
+    } else if !in_quote && c == '(' {
+      nesting += 1
+    } else if !in_quote && c == ')' {
+      nesting -= 1
     }
     self.index += 1
     if in_quote || !(c is (' ' | '\t' | '\r')) {
@@ -174,6 +179,9 @@ fn Cursor::read_value(self : Cursor) -> Token raise ParseError {
   }
   if in_quote {
     raise Invalid(location, "unterminated quoted value")
+  }
+  if nesting != 0 {
+    raise Invalid(location, "unbalanced parentheses in keyword value")
   }
   if start == end {
     raise Invalid(location, "expected a keyword value")
