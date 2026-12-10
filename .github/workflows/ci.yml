@@ -18,6 +18,7 @@ jobs:
           bash "$RUNNER_TEMP/moon-install.sh"
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
       - run: moon version --all
+      - run: moon update
       - run: moon check --deny-warn
       - run: moon test --deny-warn
       - run: moon fmt --check

@@ -7,6 +7,7 @@ MoonIDS 是用 MoonBit 编写的离线入侵检测规则库。它读取 Suricata
 安装 [MoonBit 工具链](https://www.moonbitlang.com/download) 后，在仓库根目录运行：
 
 ```sh
+moon update
 moon test --deny-warn
 moon run cmd/main
 moon run cmd/main -- check examples/demo.rules --vars examples/vars.json
