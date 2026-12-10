@@ -6,11 +6,15 @@ import {
 }
 
 // Values
+pub fn compile_header(Header, Variables) -> CompiledHeader raise ParseError
+
 pub fn decode_content(Token) -> Bytes raise ParseError
 
 pub fn decode_quoted(Token) -> String raise ParseError
 
 pub fn parse(String) -> ParseReport
+
+pub fn parse_ip(Token) -> Ip raise ParseError
 
 // Errors
 #derive(@debug.Debug)
@@ -19,6 +23,9 @@ pub suberror ParseError {
 }
 
 // Types and methods
+type CompiledHeader
+pub fn CompiledHeader::matches(Self, String, Ip, Int32?, Ip, Int32?) -> Bool
+
 #derive(@debug.Debug)
 pub(all) struct Diagnostic {
   location : Location
@@ -40,6 +47,11 @@ pub(all) struct Header {
   direction : Direction
   dest_ip : Token
   dest_port : Token
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Ip {
+  words : Array[Int32]
 }
 
 #derive(@debug.Debug)
@@ -72,6 +84,12 @@ pub(all) struct Token {
   text : String
   location : Location
 }
+
+pub(all) struct Variables {
+  ips : Map[String, String]
+  ports : Map[String, String]
+}
+pub fn Variables::empty() -> Self
 
 // Type aliases
 
