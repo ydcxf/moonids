@@ -1,0 +1,20 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ydcxf/moonids/output"
+
+import {
+  "moonbitlang/core/json",
+  "ydcxf/moonids/packet",
+}
+
+// Values
+pub fn eve(@packet.Packet, @packet.Alert) -> @json.Json
+
+pub fn summary(@packet.Packet, @packet.Alert) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

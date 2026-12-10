@@ -1,0 +1,29 @@
+[
+  {
+    "timestamp": "2026-01-01T00:00:00.000000+0000",
+    "proto": "TCP",
+    "src_ip": "192.0.2.10",
+    "src_port": 53001,
+    "dest_ip": "198.51.100.20",
+    "dest_port": 80,
+    "payload_text": "GET /reports HTTP/1.1\r\nHost: example.test\r\nX-Marker: DEMO\r\n\r\n"
+  },
+  {
+    "timestamp": "2026-01-01T00:00:01.000000+0000",
+    "proto": "UDP",
+    "src_ip": "192.0.2.10",
+    "src_port": 53002,
+    "dest_ip": "198.51.100.20",
+    "dest_port": 9000,
+    "payload_hex": "00 ff 64 65 6d 6f"
+  },
+  {
+    "timestamp": "2026-01-01T00:00:02.000000+0000",
+    "proto": "TCP",
+    "src_ip": "192.0.2.10",
+    "src_port": 53003,
+    "dest_ip": "198.51.100.20",
+    "dest_port": 80,
+    "payload_text": "GET /status HTTP/1.1\r\nHost: example.test\r\n\r\n"
+  }
+]

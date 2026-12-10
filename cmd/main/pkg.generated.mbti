@@ -1,0 +1,24 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ydcxf/moonids/cmd/main"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+type CliError
+
+// Types and methods
+type Flags
+
+#derive(@json.FromJson)
+type PacketInput
+
+#derive(@json.FromJson)
+type VariableInput
+
+// Type aliases
+
+// Traits

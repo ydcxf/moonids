@@ -1,0 +1,195 @@
+///|
+fn print_issue(path : String, issue : @moonids.Issue) -> Unit {
+  let level = match issue.level {
+    Error => "error"
+    Unsupported => "unsupported"
+    Warning => "warning"
+  }
+  eprintln(
+    "\{path}:\{issue.location.line}:\{issue.location.column}: \{level}: \{issue.message}",
+  )
+}
+
+///|
+fn check(path : String, vars : String?, skip : Bool) -> Int32 raise {
+  let report = @lint.check(@fs.read_file_to_string(path), read_vars(vars))
+  for issue in report.issues {
+    print_issue(path, issue)
+  }
+  println(
+    "\{report.parsed_count} parsed, \{report.compiled.length()} compiled, \{report.issues.length()} diagnostics",
+  )
+  if report.can_run(skip_unsupported=skip) {
+    0
+  } else {
+    1
+  }
+}
+
+///|
+fn inventory(paths : ArrayView[String]) -> Int32 raise {
+  let mut errors = 0
+  for path in paths {
+    let stats = @lint.inventory(@fs.read_file_to_string(path))
+    errors += stats.syntax_errors.length()
+    for issue in stats.syntax_errors {
+      eprintln(
+        "\{path}:\{issue.location.line}:\{issue.location.column}: error: \{issue.message}",
+      )
+    }
+    let json : Json = {
+      "file": Json(path),
+      "parsed_rules": Json(stats.parsed_count),
+      "syntax_errors": Json(stats.syntax_errors.length()),
+      "rules_using_unsupported_features": Json(
+        stats.rules_using_unsupported_features,
+      ),
+      "supported_keywords": Json(stats.supported_keywords),
+      "unsupported_keywords": Json(stats.unsupported_keywords),
+      "unsupported_actions": Json(stats.unsupported_actions),
+      "unsupported_protocols": Json(stats.unsupported_protocols),
+    }
+    println(json.stringify())
+  }
+  if errors == 0 {
+    0
+  } else {
+    1
+  }
+}
+
+///|
+fn run(
+  path : String,
+  packets : String,
+  vars : String?,
+  skip : Bool,
+  human : Bool,
+) -> Int32 raise {
+  let rules = @moonids.load(
+    @fs.read_file_to_string(path),
+    read_vars(vars),
+    skip_unsupported=skip,
+  )
+  for issue in rules.issues {
+    print_issue(path, issue)
+  }
+  guard rules.engine is Some(engine) else { return 1 }
+  let input = read_packets(packets)
+  // Validate every decoded packet before writing any results.
+  let alerts = [ for packet in input => engine.inspect(packet) ]
+  for i, packet in input {
+    for alert in alerts[i] {
+      if human {
+        println(@output.summary(packet, alert))
+      } else {
+        println(@output.eve(packet, alert).stringify())
+      }
+    }
+  }
+  0
+}
+
+///|
+fn usage() -> Unit {
+  eprintln("Usage:")
+  eprintln("  moon run cmd/main")
+  eprintln(
+    "  moon run cmd/main -- check <rules> [--vars <json>] [--skip-unsupported]",
+  )
+  eprintln("  moon run cmd/main -- check --inventory <rules>...")
+  eprintln(
+    "  moon run cmd/main -- run <rules> <packets.json> [--vars <json>] [--skip-unsupported] [--summary]",
+  )
+}
+
+///|
+struct Flags {
+  vars : String?
+  skip : Bool
+  summary : Bool
+}
+
+///|
+fn parse_flags(
+  args : ArrayView[String],
+  allow_summary : Bool,
+) -> Flags raise CliError {
+  let mut vars = None
+  let mut skip = false
+  let mut summary = false
+  let mut i = 0
+  while i < args.length() {
+    match args[i] {
+      "--vars" if vars is None &&
+        i + 1 < args.length() &&
+        !args[i + 1].has_prefix("--") => {
+        i += 1
+        vars = Some(args[i])
+      }
+      "--skip-unsupported" if !skip => skip = true
+      "--summary" if allow_summary && !summary => summary = true
+      flag => raise InvalidInput("invalid or repeated option '\{flag}'")
+    }
+    i += 1
+  }
+  { vars, skip, summary, }
+}
+
+///|
+fn execute(args : ArrayView[String]) -> Int32 raise {
+  match args {
+    [] =>
+      run(
+        "examples/demo.rules",
+        "examples/packets.json",
+        Some("examples/vars.json"),
+        false,
+        false,
+      )
+    ["--help"] | ["-h"] => {
+      usage()
+      0
+    }
+    ["check", "--inventory", .. files] if !files.is_empty() => inventory(files)
+    ["check", file, .. rest] if !file.has_prefix("--") => {
+      let flags = parse_flags(rest, false)
+      check(file, flags.vars, flags.skip)
+    }
+    ["run", file, packets, .. rest] if !file.has_prefix("--") &&
+      !packets.has_prefix("--") => {
+      let flags = parse_flags(rest, true)
+      run(file, packets, flags.vars, flags.skip, flags.summary)
+    }
+    _ => {
+      usage()
+      2
+    }
+  }
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let status = execute(args[1:]) catch {
+    InvalidInput(message) => {
+      eprintln("moonids: \{message}")
+      2
+    }
+    @rules.Invalid(_, message) => {
+      eprintln("moonids: \{message}")
+      1
+    }
+    @fs.IOError(message) => {
+      eprintln("moonids: \{message}")
+      1
+    }
+    error => {
+      eprintln("moonids: \{error}")
+      1
+    }
+  }
+  if status != 0 {
+    @env.exit(status)
+  }
+}
