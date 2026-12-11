@@ -61,9 +61,22 @@ test "编译规则并检查合成报文" {
 | 规则头 | `alert`，`ip` / `tcp` / `udp` / `icmp` / `icmpv6`，`->` 和 `<>`，IPv4 与 IPv6 地址和 CIDR，端口范围、列表、排除项和 `$VAR` |
 | 规则选项 | 正向 `content`，内嵌十六进制，ASCII `nocase`，`offset` / `depth`、`distance` / `within`，无参数 `fast_pattern` |
 | 规则元数据 | `sid` / `gid` / `rev` / `msg` / `classtype` / `priority`；`metadata` 和 `reference` 可解析，作为附加说明 |
-| 扫描与告警 | Aho–Corasick 按原始字节为候选规则预筛选，之后检查规则头和所有内容条件。无内容规则按规则头单独匹配。一次命中输出一条告警 |
+| 扫描与告警 | Aho-Corasick 按原始字节为候选规则预筛选，之后检查规则头和所有内容条件。无内容规则按规则头单独匹配。一次命中输出一条告警 |
 
-当前输入为单个已解码报文及其负载。抓包和阻断、PCAP 解包、TCP 重组、应用层缓冲区、字节算子、PCRE、`flowbits`、否定 `content` 和带参数的 `fast_pattern` 超出初验范围。EVE 输出使用规则给定的 `classtype`，优先级缺省为 3。
+当前初验输入为单个已解码报文及其负载。
+
+## 终验兼容目标（Suricata 7.0.15 离线规则语义）
+
+MoonIDS 以 **Suricata 7.0.15** 规则文档为语义基准，并在终验阶段以 Ubuntu 24.04 官方 `suricata` 7.0 离线回放作为对拍基线（不少于 250 组无害合成测试场景，目标告警一致率 ≥ 95%）：
+
+- **规则头与内容**：`alert`/`pass`/`drop`/`reject` 动作（含 `pass` 优先）、`http`/`dns`/`tls` 协议头、否定 `!content`、带 `offset,length` 与 `only` 的 `fast_pattern`、`startswith`/`endswith`/`bsize`/`dsize`/`rawbytes`、以及 `ttl`/`flags`/`itype`/`icode`/`icmp_id`/`icmp_seq`/`urilen`。
+- **应用层缓冲区**：HTTP（`http.method`/`http.uri`/`http.uri.raw`/`http.host`/`http.host.raw`/`http.header`/`http.header_names`/`http.user_agent`/`http.cookie`/`http.request_body`/`http.stat_code`/`http.stat_msg`/`http.response_body`/`http.content_type`/`http.protocol` 及旧版 `http_*` 修饰符映射）、DNS（`dns.query`）和 TLS（`tls.sni`/`tls.cert_subject`/`tls.cert_issuer`/`tls.cert_fingerprint`）。
+- **字节算子**：完整支持 `byte_test`、`byte_jump`、`byte_extract`、`byte_math` 和 `isdataat`（大端/小端、有符号/无符号、`relative`、位掩码、`string` 解析与偏移参数）。
+- **PCRE 语义边界**：支持 `pcre:"[!]/pattern/flags"`、常规正则语法及 Suricata 标志位 `i`/`s`/`m`/`x`/`R`/`B` 与旧版 HTTP 缓冲区标志（`U`/`I`/`H`/`D`/`M`/`C`/`P`/`V`/`W`/`S`/`Y`）；为防止回溯放大，明确不支持反向引用 `\1`、环视断言、递归与条件子模式，加载时显式报错。
+- **流状态**：支持离线多报文流上下文中的 `flow`（方向与连接状态标志）及 `flowbits`（`set`/`unset`/`toggle`/`isset`/`isnotset`/`noalert`）。
+- **明确不做的范围**：网卡抓包、在线阻断、完整 TCP 流重组、TLS 解密，以及 `lua`/`dataset`/`datarep`/GeoIP/文件提取与 SMB/SSH/FTP 等非目标协议关键字（遇到时显式报告）。
+
+EVE 输出使用规则给定的 `classtype`，优先级缺省为 3。
 
 ## 验证与规范
 
