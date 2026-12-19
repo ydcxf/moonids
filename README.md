@@ -1,6 +1,6 @@
 # MoonIDS
 
-MoonIDS 是用 MoonBit 编写的离线入侵检测规则库。它读取 Suricata 7.x 规则的一个子集，把已解码的报文负载送入字节级预筛选与匹配引擎，并输出 EVE 风格的 JSON Lines 告警。
+MoonIDS 是用 MoonBit 编写的离线 Suricata 7.0 规则检测引擎库。当前初验版已跑通基础规则解析、字节级预筛选、内容匹配与 EVE 风格 JSON Lines 告警，目标是完整兼容 Suricata 7.0.15 离线规则语义。
 
 ## 快速运行
 
@@ -65,16 +65,16 @@ test "编译规则并检查合成报文" {
 
 当前初验输入为单个已解码报文及其负载。
 
-## 终验兼容目标（Suricata 7.0.15 离线规则语义）
+## 终验目标与后续计划（Suricata 7.0.15 离线规则语义）
 
-MoonIDS 以 **Suricata 7.0.15** 规则文档为语义基准，并在终验阶段以 Ubuntu 24.04 官方 `suricata` 7.0 离线回放作为对拍基线（不少于 250 组无害合成测试场景，目标告警一致率 ≥ 95%）：
+MoonIDS 以 **Suricata 7.0.15** 规则文档为语义基准，以完整兼容 Suricata 7.0.15 离线规则语义为目标。终验阶段将在 CI 中接入 Ubuntu 24.04 官方 `suricata` 7.0 套件，构造不少于 250 组合成测试场景与 `suricata -r` 离线回放结果逐条对照，以语义完全一致为目标并记录所有边界情况：
 
-- **规则头与内容**：`alert`/`pass`/`drop`/`reject` 动作（含 `pass` 优先）、`http`/`dns`/`tls` 协议头、否定 `!content`、带 `offset,length` 与 `only` 的 `fast_pattern`、`startswith`/`endswith`/`bsize`/`dsize`/`rawbytes`、以及 `ttl`/`flags`/`itype`/`icode`/`icmp_id`/`icmp_seq`/`urilen`。
-- **应用层缓冲区**：HTTP（`http.method`/`http.uri`/`http.uri.raw`/`http.host`/`http.host.raw`/`http.header`/`http.header_names`/`http.user_agent`/`http.cookie`/`http.request_body`/`http.stat_code`/`http.stat_msg`/`http.response_body`/`http.content_type`/`http.protocol` 及旧版 `http_*` 修饰符映射）、DNS（`dns.query`）和 TLS（`tls.sni`/`tls.cert_subject`/`tls.cert_issuer`/`tls.cert_fingerprint`）。
-- **字节算子**：完整支持 `byte_test`、`byte_jump`、`byte_extract`、`byte_math` 和 `isdataat`（大端/小端、有符号/无符号、`relative`、位掩码、`string` 解析与偏移参数）。
-- **PCRE 语义边界**：支持 `pcre:"[!]/pattern/flags"`、常规正则语法及 Suricata 标志位 `i`/`s`/`m`/`x`/`R`/`B` 与旧版 HTTP 缓冲区标志（`U`/`I`/`H`/`D`/`M`/`C`/`P`/`V`/`W`/`S`/`Y`）；为防止回溯放大，明确不支持反向引用 `\1`、环视断言、递归与条件子模式，加载时显式报错。
+- **规则头与内容**：`alert`/`pass`/`drop`/`reject` 动作（含 `pass` 优先）、`http`/`dns`/`tls` 协议头、否定 `!content`、带 `offset,length` 与 `only` 的 `fast_pattern`、`startswith`/`endswith`/`bsize`/`dsize`/`rawbytes`，以及 `ttl`/`flags`/`itype`/`icode`/`icmp_id`/`icmp_seq`/`urilen`。
+- **应用层缓冲区与扩展接口**：HTTP（`http.method`/`http.uri`/`http.uri.raw`/`http.host`/`http.host.raw`/`http.header`/`http.header_names`/`http.user_agent`/`http.cookie`/`http.request_body`/`http.stat_code`/`http.stat_msg`/`http.response_body`/`http.content_type`/`http.protocol` 及旧版 `http_*` 修饰符映射）、DNS（`dns.query`）和 TLS（`tls.sni`/`tls.cert_subject`/`tls.cert_issuer`/`tls.cert_fingerprint` 及 JA3/JA4）；引擎侧同时预留通用自定义缓冲区和 `dataset`/`datarep` 查询回调。
+- **字节算子**：完整实现 `byte_test`、`byte_jump`、`byte_extract`、`byte_math` 和 `isdataat`（大端/小端、有符号/无符号、`relative`、位掩码、`string` 解析与偏移参数）。
+- **完整 PCRE2 语义**：支持 `pcre:"[!]/pattern/flags"`、常规正则语法、Suricata 标志位 `i`/`s`/`m`/`x`/`R`/`B` 与全部旧版 HTTP 缓冲区标志（`U`/`I`/`H`/`D`/`M`/`C`/`P`/`V`/`W`/`S`/`Y`），同时实现 Suricata 有效规则使用的 PCRE2 扩展语法（前后向环视断言 `(?=...)`/`(?!...)`/`(?<=...)`/`(?<!...)`、反向引用 `\1` 及命名引用、原子组/占有量词、递归 `(?R)` 与条件子模式）。防回溯放大采用与 Suricata 一致的步数和递归深度上限（`match-limit` / `match-limit-recursion`），超限时安全中止。
 - **流状态**：支持离线多报文流上下文中的 `flow`（方向与连接状态标志）及 `flowbits`（`set`/`unset`/`toggle`/`isset`/`isnotset`/`noalert`）。
-- **明确不做的范围**：网卡抓包、在线阻断、完整 TCP 流重组、TLS 解密，以及 `lua`/`dataset`/`datarep`/GeoIP/文件提取与 SMB/SSH/FTP 等非目标协议关键字（遇到时显式报告）。
+- **架构分层与后续待完善项**：网卡抓包驱动、在线阻断、完整 TCP 流重组和实时 TLS 解密由上游抓包或解码工具负责，不内置于离线规则库中。SMB/SSH/FTP 等其他协议的内置命令行解包器，以及 GeoIP、文件提取、`lua` 等依赖外部数据库或脚本运行时的关键字不是永久排除：规则解析器与 AST 照常读入，引擎保留通用缓冲区和数据提供接口，在终验完成上述核心能力后的后续版本中继续补齐。
 
 EVE 输出使用规则给定的 `classtype`，优先级缺省为 3。
 
