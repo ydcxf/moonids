@@ -52,6 +52,8 @@ jobs:
           moon run cmd/main -- explain examples/offline.rules examples/offline.json --sid 2000003 > "$RUNNER_TEMP/steps.txt"
           grep -F '[ok] payload #3 byte_jump cursor=6' "$RUNNER_TEMP/steps.txt"
           grep -F '[fail] payload #2 byte_test cursor=2' "$RUNNER_TEMP/steps.txt"
+      - name: Check CLI exit codes, error isolation and fixture generation
+        run: python3 tools/test_cli.py
       - name: Reconcile rule coverage against a synthetic offline archive
         run: python3 tools/test_et_coverage.py
       - name: Install Ubuntu Suricata for offline comparison

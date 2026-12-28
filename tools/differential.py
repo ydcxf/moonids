@@ -384,6 +384,10 @@ def replay(directory, args):
     print(f"{len(c.cases)} scenarios, {len(c.rules)} rules, {c.frames} frames, {len(c.expected)} expected alerts")
     if len(c.cases) < 250:
         raise SystemExit("Differential suite must contain at least 250 scenarios")
+    if args.generate_only:
+        c.write()
+        print(f"Wrote cases.rules, all.pcap, expected.json and per-scenario captures in {directory}")
+        return
     print(execute([args.suricata, "-V"]).strip())
     local, reference = inspect_both(c, args)
     ok = compare(c, "MoonIDS", local)
@@ -400,7 +404,11 @@ if __name__ == "__main__":
     parser.add_argument("--config", type=Path, default=Path("/etc/suricata/suricata.yaml"))
     parser.add_argument("--target", choices=["native", "wasm"], default="wasm")
     parser.add_argument("--out", type=Path, help="Keep fixtures in a new directory outside the checkout")
+    parser.add_argument("--generate-only", action="store_true",
+                        help="Write synthetic fixtures without invoking either engine (requires --out)")
     args = parser.parse_args()
+    if args.generate_only and not args.out:
+        parser.error("--generate-only requires --out pointing at a new directory")
     if args.out:
         args.out.mkdir(parents=True, exist_ok=False)
         replay(args.out.resolve(), args)
