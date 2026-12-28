@@ -234,7 +234,7 @@ fn byte_spec(key : @rules.Keyword) -> ByteSpec raise @rules.ParseError {
       _ => raise @rules.Invalid(loc, "unsupported \{key.name} option '\{arg}'")
     }
   }
-  if radix > 0 && seen.contains("endian") {
+  if radix > 0 && seen.contains("endian") && kind is Extract(_) {
     raise @rules.Invalid(loc, "string and endian cannot be combined")
   }
   if width is Number(n) && !(kind is Present(_)) {

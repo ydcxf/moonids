@@ -201,7 +201,7 @@ test "later viable path refreshes variables and cursor" {
 }
 
 ///|
-test "undefined, duplicate and cross-buffer variables rejected" {
+test "undefined, duplicate and unrelated payload variables rejected" {
   for
     opts in [
       "byte_test:1,=,missing,0;", "byte_extract:1,0,n; byte_extract:1,1,n;", "byte_extract:1,0,n; http.uri; isdataat:n;",
@@ -237,4 +237,40 @@ test "dotted byte extraction names can feed later comparisons" {
   assert_true(matches(check, b"\x03\x03"))
   assert_false(matches(check, b"\x03\x04"))
   assert_true(rejects("byte_extract:1,0,.bad;"))
+}
+
+///|
+test "HTTP byte variables survive a view change but the cursor starts over" {
+  let options = "http.uri; byte_extract:1,1,book.size,string,dec; http.request_body; byte_test:1,=,book.size,0,relative,string,dec;"
+  let engine = @matcher.Engine::from_rules([test_rule(options)])
+  let yes = packet(
+    b"POST /2 HTTP/1.1\r\nHost: a.test\r\nContent-Length: 2\r\n\r\n2x",
+  )
+  let no = packet(
+    b"POST /4 HTTP/1.1\r\nHost: a.test\r\nContent-Length: 2\r\n\r\n2x",
+  )
+  assert_eq(engine.inspect(yes).length(), 1)
+  assert_true(engine.inspect(no).is_empty())
+  assert_true(
+    engine
+    .inspect(packet(b"POST /? HTTP/1.1\r\nContent-Length: 1\r\n\r\n2"))
+    .is_empty(),
+  )
+  assert_true(
+    rejects("http.uri; byte_extract:1,0,n; dns.query; byte_test:1,=,n,1;"),
+  )
+}
+
+///|
+test "endian on a string test or jump is ignored but not valid for extraction" {
+  for endian in ["little", "big"] {
+    assert_true(matches("byte_test:2,=,12,0,\{endian},string,dec;", b"12"))
+    assert_true(
+      matches(
+        "byte_jump:1,0,\{endian},string,dec; content:\"z\"; within:1;",
+        b"2ABz",
+      ),
+    )
+    assert_true(rejects("byte_extract:1,0,n,\{endian},string,dec;"))
+  }
 }

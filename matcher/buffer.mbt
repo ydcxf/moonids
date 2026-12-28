@@ -208,8 +208,14 @@ fn Builder::finish(self : Builder) -> Array[Program] raise @rules.ParseError {
   let vars : Map[String, Unit] = Map([])
   for clause in self.clauses {
     if clause.fresh || groups.last().map(g => g.name) != Some(clause.name) {
+      // A transaction can supply byte variables across its HTTP views.
+      // Cursors and relative-match validation still restart per selection.
+      if !(clause.name.has_prefix("http.") &&
+        groups.last() is Some(prev) &&
+        prev.name.has_prefix("http.")) {
+        vars.clear()
+      }
       groups.push({ name: clause.name, ops: [], })
-      vars.clear()
       previous = false
     }
     match clause.op {

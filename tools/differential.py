@@ -185,6 +185,23 @@ def response_cases(c):
         c.add(f"file-{i}", 80, req.encode(), ids, resp.encode())
 
 
+def http_variable_cases(c):
+    c.rule(3150003, "http any any -> any 80",
+           'flow:established,to_server; http.uri; content:"/v/"; startswith; '
+           'byte_extract:1,3,book.size,string,dec; http.request_body; '
+           'byte_test:1,=,book.size,0,relative,string,dec;')
+    c.rule(3150004, "http any 80 -> any any",
+           'flow:established,to_client; file_data; content:"doc-"; pcre:"/^[0-9]+$/QR";')
+    for i in range(12):
+        size = 1 + i % 8
+        body = str(size if i % 2 == 0 else size + 1)
+        req = (f"POST /v/{size} HTTP/1.1\r\nHost: a.test\r\nContent-Length: 1\r\n\r\n{body}")
+        doc = ("doc-" if i % 3 == 0 else "doc-r") + str(i)
+        resp = f"HTTP/1.1 200 OK\r\nContent-Length: {len(doc)}\r\n\r\n{doc}"
+        expected = ([3150003] if i % 2 == 0 else []) + ([3150004] if i % 3 == 0 else [])
+        c.add(f"field-{i}", 80, req.encode(), expected, resp.encode())
+
+
 def dns_cases(c):
     checks = [
         'content:".books.test"; endswith;',
@@ -241,6 +258,8 @@ def transport_cases(c):
          lambda y, i: bytes([i, i if y else i+1])),
         (r'pcre:"/^(?<tag>[a-z])(?P>tag)(?P=tag)[0-9]+$/";',
          lambda y, i: (b"aba" if y else b"abb") + str(i).encode()),
+        ('byte_test:1,=,2,0,little,string,dec; byte_jump:1,0,big,string,dec; content:"z"; within:1;',
+         lambda y, i: (b"2ABz" if y else b"2AzB") + bytes([i])),
     ]
     for index, (check, build) in enumerate(checks):
         port = 9000 + index
@@ -379,6 +398,7 @@ def replay(directory, args):
     c = Corpus(directory)
     http_cases(c)
     response_cases(c)
+    http_variable_cases(c)
     dns_cases(c)
     transport_cases(c)
     tls_reply_cases(c)

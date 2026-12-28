@@ -91,3 +91,15 @@ test "PCRE A anchors at a retry offset and caret anchors at buffer start" {
   assert_false(matches(check, b"ACAB"))
   assert_false(matches("pcre:\"/^A/\"; content:\"B\"; within:1;", b"AAB"))
 }
+
+///|
+test "the HTTP response Q flag shares file_data's relative cursor" {
+  let check = "file_data; content:\"abc\"; pcre:\"/^def/QR\";"
+  assert_true(
+    matches(check, b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabcdef"),
+  )
+  assert_false(
+    matches(check, b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabcxxxdef"),
+  )
+  assert_true(rejects("file.data; pcre:\"/x/U\";"))
+}

@@ -154,14 +154,21 @@ fn Operation::apply(
 }
 
 ///|
+priv struct ProgramMatch {
+  spans : Array[@packet.Span]
+  locals : Map[String, Int64]
+}
+
+///|
 /// Only an unresolved alternative needs a stack slot. State is immutable so
 /// failing a relative condition cannot change a retry's cursor or earlier spans.
 fn Program::evaluate(
   self : Program,
   data : Bytes,
   ctx : Evaluation,
-) -> Array[@packet.Span]? {
-  let initial : Position = { cursor: 0, path: None, locals: Map([]), }
+  locals : Map[String, Int64],
+) -> ProgramMatch? {
+  let initial : Position = { cursor: 0, path: None, locals, }
   let stack : Array[Attempt] = [{ step: 0, state: initial, from: 0, }]
   while stack.pop() is Some(attempt) {
     let i = attempt.step
@@ -181,7 +188,7 @@ fn Program::evaluate(
         spans.push(path.span)
         link = path.previous
       }
-      return Some(spans.rev())
+      return Some({ spans: spans.rev(), locals: choice.state.locals, })
     }
     if choice.next is Some(from) {
       stack.push({ ..attempt, from, })
@@ -196,16 +203,17 @@ fn Program::match_buffer(
   self : Program,
   event : @packet.Event,
   ctx : Evaluation,
-) -> (Int32, Array[@packet.Span])? {
+  locals : Map[String, Int64],
+) -> (Int32, ProgramMatch)? {
   if event.buffer(self.name) is Some(primary) {
-    if self.evaluate(primary, ctx) is Some(spans) {
-      return Some((0, spans))
+    if self.evaluate(primary, ctx, locals) is Some(hit) {
+      return Some((0, hit))
     }
   }
   if event.alternatives.get(self.name) is Some(others) {
     for i, data in others {
-      if self.evaluate(data, ctx) is Some(spans) {
-        return Some((i + 1, spans))
+      if self.evaluate(data, ctx, locals) is Some(hit) {
+        return Some((i + 1, hit))
       }
     }
   }
@@ -273,11 +281,13 @@ fn CompiledRule::inspect_one(
   let matches = []
   let buffers = []
   let instances = []
+  let mut locals = Map([])
   for group in self.programs {
-    guard group.match_buffer(event, ctx) is Some((instance, spans)) else {
+    guard group.match_buffer(event, ctx, locals) is Some((instance, hit)) else {
       return None
     }
-    for span in spans {
+    locals = hit.locals
+    for span in hit.spans {
       matches.push(span)
       buffers.push(group.name)
       instances.push(instance)

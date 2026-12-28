@@ -78,6 +78,11 @@ fn Builder::regex(
   }
   self.add(Regular(re))
   if re.buffer is Some(name) {
+    // In our HTTP decoder file.data is the uncompressed response body.
+    // A legacy Q selector after file_data stays on that view for /R.
+    if name == "http.response_body" && self.active == "file.data" {
+      return
+    }
     if self.active != "payload" && self.active != name {
       raise @rules.Invalid(
         token.location,
