@@ -113,13 +113,19 @@ fn Operation::apply(
   from : Int32,
 ) -> Choice? {
   match self {
+    Size(condition) =>
+      if condition.accept(data.length()) {
+        Some(advance(state))
+      } else {
+        None
+      }
     Literal(c) => c.search(data, state, from)
   }
 }
 
 ///|
 /// Only an unresolved alternative needs a stack slot. State is immutable so
-/// failing a relative test cannot change a retry's cursor or earlier spans.
+/// failing a relative condition cannot change a retry's cursor or earlier spans.
 fn Program::evaluate(self : Program, data : Bytes) -> Array[@packet.Span]? {
   let initial : Position = { cursor: 0, path: None, }
   let stack : Array[Attempt] = [{ step: 0, state: initial, from: 0, }]
@@ -194,6 +200,11 @@ fn CompiledRule::inspect_one(
     )
     is Some(_) {
     return None
+  }
+  for field in self.fields {
+    if !field.matches(event) {
+      return None
+    }
   }
   let matches = []
   let buffers = []

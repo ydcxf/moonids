@@ -69,6 +69,7 @@ fn legacy_buffer(name : String) -> String? {
 ///|
 priv enum Operation {
   Literal(Content)
+  Size(Bound)
 }
 
 ///|
@@ -167,6 +168,7 @@ fn Builder::finish(self : Builder) -> Array[Program] raise @rules.ParseError {
       previous = false
     }
     match clause.op {
+      Size(_) => ()
       Literal(content) => {
         content.validate(previous)
         if content.explicit_fast {

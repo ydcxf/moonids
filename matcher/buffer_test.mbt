@@ -6,7 +6,7 @@ fn matches(options : String, data : Bytes) -> Bool raise {
 
 ///|
 fn rejects(options : String) -> Bool {
-  ignore(test_rule(options)) catch {
+  ignore(compiled("alert tcp any any -> any any (sid:7; \{options})")) catch {
     _ => return true
   }
   false

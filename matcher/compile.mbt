@@ -20,6 +20,7 @@ struct CompiledRule {
   header : @rules.CompiledHeader
   alert : @packet.Alert
   programs : Array[Program]
+  fields : Array[Field]
 }
 
 ///|
@@ -87,6 +88,8 @@ fn read_window(
 
 ///|
 pub fn is_supported_keyword(name : String) -> Bool {
+  is_field(name) ||
+  name == "bsize" ||
   sticky_buffer(name) is Some(_) ||
   legacy_buffer(name) is Some(_) ||
   name
@@ -245,6 +248,7 @@ pub fn compile_rule(
   let sid = read_sid(rule)
   let header = @rules.compile_header(rule.header, vars)
   let plan = builder()
+  let fields = []
   let singletons : Map[String, Unit] = Map([])
   let mut gid = 1U
   let mut rev = 0U
@@ -270,6 +274,10 @@ pub fn compile_rule(
     }
     match keyword.name {
       "sid" => ()
+      "bsize" => {
+        let v = required_value(keyword)
+        plan.add(Size(bound(v.text, 2147483647, v.location)))
+      }
       "reference" | "metadata" => ignore(required_value(keyword))
       "content" => {
         let token = required_value(keyword)
@@ -328,7 +336,8 @@ pub fn compile_rule(
             }
             severity = value.reinterpret_as_int()
           }
-          _ => ()
+          _ if is_field(name) => fields.push(field(keyword))
+          _ => raise @rules.Invalid(keyword.location, "unhandled keyword")
         }
       }
     }
@@ -337,6 +346,7 @@ pub fn compile_rule(
     header,
     action: rule.header.action.text,
     programs: plan.finish(),
+    fields,
     alert: { sid, gid, rev, msg, category, severity, matches: [], },
   }
 }
