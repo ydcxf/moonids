@@ -231,6 +231,10 @@ fn tls_messages(
           ignore(body.take(3))
           direction = Some(false)
         }
+        11 => {
+          leaf_certificate(body, out)
+          direction = Some(false)
+        }
         _ => ()
       }
     }
