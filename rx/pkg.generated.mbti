@@ -1,0 +1,25 @@
+// Generated file, DON'T EDIT IT
+package "ydcxf/moonids/rx"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn compile(String, flags? : String) -> Pattern raise RegexError
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror RegexError {
+  Syntax(Int32, String)
+  Unsupported(Int32, String)
+  Limit
+}
+
+// Types and methods
+type Pattern
+pub fn Pattern::search(Self, BytesView, from? : Int32, limit? : Int32, depth_limit? : Int32) -> (Int32, Int32)? raise RegexError
+
+// Type aliases
+
+// Traits

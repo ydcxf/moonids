@@ -1,0 +1,173 @@
+///|
+fn find(
+  pattern : String,
+  bytes : Bytes,
+  flags~ : String = "",
+) -> (Int32, Int32)? raise {
+  @rx.compile(pattern, flags~).search(bytes)
+}
+
+///|
+fn invalid(pattern : String) -> Bool {
+  ignore(@rx.compile(pattern)) catch {
+    _ => return true
+  }
+  false
+}
+
+///|
+test "byte search preserves offsets of binary and multibyte material" {
+  assert_eq(find("a\\x00\\xff", b"\xffa\x00\xff"), Some((1, 4)))
+  assert_eq(find("é", b"x\xc3\xa9"), Some((1, 3)))
+}
+
+///|
+test "greedy, lazy and ungreedy flags" {
+  assert_eq(find("<.*>", b"<a><b>"), Some((0, 6)))
+  assert_eq(find("<.*?>", b"<a><b>"), Some((0, 3)))
+  assert_eq(find("<.*>", b"<a><b>", flags="G"), Some((0, 3)))
+}
+
+///|
+test "alternation and bounded repeat honor order" {
+  assert_eq(find("(ab|a){2,3}?", b"zababab"), Some((1, 5)))
+  assert_eq(find("a(?:b|c)+d", b"abcbcd"), Some((0, 6)))
+}
+
+///|
+test "backtracking is required after a greedy group" {
+  assert_eq(find("a+a", b"aaa"), Some((0, 3)))
+  assert_eq(find("(?:a|ab)c", b"abc"), Some((0, 3)))
+}
+
+///|
+test "negative class and escaped dash and bracket" {
+  assert_eq(find("[^a-c]+", b"aacDE"), Some((3, 5)))
+  assert_eq(find("[a\\-\\]]+", b"x]-a"), Some((1, 4)))
+}
+
+///|
+test "digit whitespace word and word boundaries" {
+  assert_eq(find("\\b\\w+\\s+\\d+\\b", b" a_ 65!"), Some((1, 6)))
+  assert_eq(find("\\D\\S\\W", b"aZ!"), Some((0, 3)))
+  assert_eq(find("b\\B", b"abc"), Some((1, 2)))
+}
+
+///|
+test "ASCII caseless range" {
+  assert_eq(find("[a-c]+Z", b"ABcZ", flags="i"), Some((0, 4)))
+}
+
+///|
+test "newline behavior" {
+  assert_eq(find("a.b", b"a\nb"), None)
+  assert_eq(find("a.b", b"a\nb", flags="s"), Some((0, 3)))
+  assert_eq(find("^b$", b"a\nb\nc", flags="m"), Some((2, 3)))
+  assert_eq(find("a$", b"a\n"), Some((0, 1)))
+  assert_eq(find("a$", b"a\n", flags="E"), None)
+}
+
+///|
+test "expanded mode leaves spaces inside classes intact" {
+  assert_eq(find(" a [ ] # gap\n b ", b"a b", flags="x"), Some((0, 3)))
+}
+
+///|
+test "start anchor flag and explicit end of subject" {
+  assert_eq(find("b", b"ab", flags="A"), None)
+  assert_eq(find("\\A.*b\\z", b"ab\n"), None)
+  assert_eq(find("\\A.*b\\Z", b"ab\n"), Some((0, 2)))
+}
+
+///|
+test "named and numeric capture references" {
+  assert_eq(find("(a+)b\\1", b"aabaa"), Some((0, 5)))
+  assert_eq(find("(?<word>ab):\\k<word>", b"ab:ab"), Some((0, 5)))
+  assert_eq(find("(?P<word>cat)-(?P=word)", b"cat-cat"), Some((0, 7)))
+}
+
+///|
+test "case insensitive references and local options" {
+  assert_eq(find("(?i)(cat)-\\1", b"cat-CAT"), Some((0, 7)))
+  assert_eq(find("(?i:abc)d", b"ABCD"), None)
+}
+
+///|
+test "unmatched optional group fails its reference" {
+  assert_eq(find("(a)?b\\1", b"b"), None)
+}
+
+///|
+test "positive and negative lookahead" {
+  assert_eq(find("cat(?=s)", b"cats"), Some((0, 3)))
+  assert_eq(find("cat(?!s)", b"cats cat"), Some((5, 8)))
+}
+
+///|
+test "fixed width lookbehind" {
+  assert_eq(find("(?<=ABC)\\d+", b"ABC42"), Some((3, 5)))
+  assert_eq(find("(?<!a)b", b"ab b"), Some((3, 4)))
+  assert_true(invalid("(?<=a+)b"))
+}
+
+///|
+test "atomic group and possessive quantifier commit only the first success" {
+  assert_eq(find("a++a", b"aaa"), None)
+  assert_eq(find("(?>a|ab)c", b"abc"), None)
+}
+
+///|
+test "conditional expression checks capture participation" {
+  assert_eq(find("^(a)?(?(1)b|c)$", b"ab"), Some((0, 2)))
+  assert_eq(find("^(a)?(?(1)b|c)$", b"c"), Some((0, 1)))
+  assert_eq(find("^(a)?(?(1)b|c)$", b"ac"), None)
+}
+
+///|
+test "recursive balanced delimiters" {
+  assert_eq(find("\\((?:[^()]|(?R))*\\)", b"x(a(b)c)"), Some((1, 8)))
+}
+
+///|
+test "zero length matches terminate" {
+  assert_eq(find("(?:a?)*b", b"b"), Some((0, 1)))
+  assert_eq(find("^$", b""), Some((0, 0)))
+  assert_eq(find("a{0}", b"xyz"), Some((0, 0)))
+}
+
+///|
+test "unsupported syntax and malformed ranges never match as literal text" {
+  for
+    src in [
+      "[a", "[z-a]", "[\\d-a]", "a{4,2}", "(a", "b)", "\\", "*", "\\I", "(a)\\3",
+      "(?<q>a)(?<q>b)", "(?q)a", "a**", "\\xGG",
+    ] {
+    assert_true(invalid(src))
+  }
+}
+
+///|
+test "a small budget causes a distinct limit error" {
+  let p = @rx.compile("(a+)+b")
+  let stopped = try {
+    ignore(p.search(b"aaaaaaaaaaaaaaaa", limit=80))
+    false
+  } catch {
+    @rx.Limit => true
+    _ => false
+  }
+  assert_true(stopped)
+}
+
+///|
+test "depth guard prevents infinite recursion" {
+  let p = @rx.compile("(?R)")
+  let stopped = try {
+    ignore(p.search(b"x", depth_limit=8))
+    false
+  } catch {
+    @rx.Limit => true
+    _ => false
+  }
+  assert_true(stopped)
+}
