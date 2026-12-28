@@ -203,9 +203,36 @@ fn client_hello(h : Reader, out : Map[String, Bytes]) -> Unit raise BadRecord {
 }
 
 ///|
+fn server_hello(h : Reader, out : Map[String, Bytes]) -> Unit raise BadRecord {
+  let version = h.number(2)
+  ignore(h.take(32))
+  ignore(h.vector(1))
+  let cipher = h.number(2)
+  ignore(h.take(1))
+  let ids = []
+  if !h.done() {
+    let exts = h.vector(2)
+    while !exts.done() {
+      let id = exts.number(2)
+      ignore(exts.vector(2))
+      if !is_grease(id) {
+        ids.push(id)
+      }
+    }
+    guard h.done() else { raise Incomplete }
+  }
+  let ja3s = @utf8.encode(
+    [version.to_string(), cipher.to_string(), decimal_list(ids)].join(","),
+  )
+  out["ja3s.string"] = ja3s
+  out["ja3s.hash"] = @utf8.encode(@hex.encode(@md5.sum(ja3s)))
+}
+
+///|
 fn tls_messages(
   records : Reader,
   out : Map[String, Bytes],
+  chain : Array[Bytes],
 ) -> Bool? raise BadRecord {
   let mut direction = None
   while !records.done() {
@@ -226,13 +253,11 @@ fn tls_messages(
           direction = Some(true)
         }
         2 => {
-          ignore(body.take(34))
-          ignore(body.vector(1))
-          ignore(body.take(3))
+          server_hello(body, out)
           direction = Some(false)
         }
         11 => {
-          leaf_certificate(body, out)
+          leaf_certificate(body, out, chain)
           direction = Some(false)
         }
         _ => ()
@@ -243,9 +268,22 @@ fn tls_messages(
 }
 
 ///|
-fn decode_tls(payload : Bytes, buffers : Map[String, Bytes]) -> Bool? {
+fn decode_tls(
+  payload : Bytes,
+  buffers : Map[String, Bytes],
+  alternatives : Map[String, Array[Bytes]],
+) -> Bool? {
   let out = Map([])
-  let direction = tls_messages(reader(payload), out) catch { _ => return None }
+  let chain = []
+  let direction = tls_messages(reader(payload), out, chain) catch {
+    _ => return None
+  }
+  if !chain.is_empty() {
+    buffers["tls.certs"] = chain[0]
+    if chain.length() > 1 {
+      alternatives["tls.certs"] = chain[1:].to_owned()
+    }
+  }
   for key, value in out {
     buffers[key] = value
   }

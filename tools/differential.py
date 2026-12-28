@@ -257,6 +257,18 @@ def transport_cases(c):
               [3600001] if yes else [], udp=True)
 
 
+def tls_reply_cases(c):
+    c.rule(3650001, "tls any 443 -> any any",
+           'flow:established,to_client; ja3s.string; content:"771,49199,23-35"; '
+           'ja3s.hash; content:"16cbdce5febc050c1a04fe40bc2e53f8";')
+    for i in range(12):
+        extensions = b"\0\x17\0\0\0\x23\0\0" if i % 2 == 0 else b"\0\x23\0\0"
+        server = b"\x03\x03" + bytes(range(i, i+32)) + b"\0\xc0\x2f\0" + vector(extensions)
+        response = b"\x16\x03\x03" + vector(b"\x02" + vector(server, 3))
+        c.add(f"server-hello-{i}", 443, hello(f"item{i}.test".encode()),
+              [3650001] if i % 2 == 0 else [], response)
+
+
 def threshold_cases(c):
     # Different client ports keep the packets distinguishable in both EVE
     # streams. The by_src counter must still be shared across all 12 ports.
@@ -360,6 +372,7 @@ def replay(directory, args):
     response_cases(c)
     dns_cases(c)
     transport_cases(c)
+    tls_reply_cases(c)
     threshold_cases(c)
     print(f"{len(c.cases)} scenarios, {len(c.rules)} rules, {c.frames} frames, {len(c.expected)} expected alerts")
     if len(c.cases) < 250:

@@ -45,7 +45,7 @@ pub fn Packet::decode(self : Packet) -> Event {
       None => (None, None)
     }
   } else if self.protocol == Tcp && self.payload.has_prefix(b"\x16\x03") {
-    match decode_tls(self.payload, buffers) {
+    match decode_tls(self.payload, buffers, alternatives) {
       Some(client) => (Some("tls"), Some(client))
       None => (None, None)
     }

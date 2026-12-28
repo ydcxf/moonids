@@ -54,22 +54,41 @@ fn distinguished_name(name : Reader) -> Bytes? raise BadRecord {
 }
 
 ///|
+fn colon_hex(bytes : BytesView) -> Bytes {
+  let hex = bytes
+    .to_array()
+    .map(b => b.to_int().to_string(radix=16).pad_start(2, '0'))
+    .join(":")
+  @utf8.encode(hex)
+}
+
+///|
 /// TLS 1.2 sends the leaf first. The SHA-1 string is the wire-format identifier
 /// used in Suricata's tls.cert_fingerprint buffer, never a trust decision.
 fn leaf_certificate(
   body : Reader,
   out : Map[String, Bytes],
+  chain : Array[Bytes],
 ) -> Unit raise BadRecord {
   let list = body.vector(3)
   let leaf = list.vector(3)
   guard body.done() else { raise Incomplete }
+  guard chain.is_empty() else { raise Incomplete }
+  chain.push(leaf.data.to_owned())
+  while !list.done() {
+    let next = list.vector(3)
+    ignore(next.element(48))
+    guard next.done() else { raise Incomplete }
+    chain.push(next.data.to_owned())
+  }
   let cert = leaf.element(48)
   guard leaf.done() else { raise Incomplete }
   let tbs = cert.element(48)
   if tbs.data.get(0) == Some(b'\xa0') {
     ignore(tbs.element(160))
   }
-  ignore(tbs.element(2))
+  let serial = tbs.element(2).data
+  guard !serial.is_empty() else { raise Incomplete }
   ignore(tbs.element(48))
   let issuer = distinguished_name(tbs.element(48))
   ignore(tbs.element(48))
@@ -80,9 +99,6 @@ fn leaf_certificate(
   if subject is Some(value) {
     out["tls.cert_subject"] = value
   }
-  let digest = @sha1.sum(leaf.data)
-    .to_array()
-    .map(b => b.to_int().to_string(radix=16).pad_start(2, '0'))
-    .join(":")
-  out["tls.cert_fingerprint"] = @utf8.encode(digest)
+  out["tls.cert_serial"] = transform(colon_hex(serial), "to_uppercase")
+  out["tls.cert_fingerprint"] = colon_hex(@sha1.sum(leaf.data))
 }

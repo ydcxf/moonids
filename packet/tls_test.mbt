@@ -85,3 +85,33 @@ test "bad TLS lengths cannot expose partial fields" {
     assert_eq(e.buffer("ja3.hash"), None)
   }
 }
+
+///|
+fn server_hello(ext : Bytes) -> Bytes {
+  let b = Buffer()
+  b.write_bytesview(b"\x03\x03")
+  b.write_bytesview(Bytes::make(32, b'\x00'))
+  b.write_bytesview(b"\x00\xc0\x2f\x00")
+  b.write_bytesview(ext)
+  tls_record(b'\x02', b.to_bytes())
+}
+
+///|
+test "JA3S uses the selected cipher and extensions in wire order" {
+  let e = tcp(
+    server_hello(b"\x00\x0c\x00\x17\x00\x00\x1a\x1a\x00\x00\x00\x23\x00\x00"),
+  ).decode()
+  assert_eq(e.buffer("ja3s.string"), Some(b"771,49199,23-35"))
+  assert_eq(e.buffer("ja3s.hash"), Some(b"16cbdce5febc050c1a04fe40bc2e53f8"))
+  assert_eq(e.buffer("ja3.hash"), None)
+  assert_eq(
+    tcp(server_hello(b"")).decode().buffer("ja3s.string"),
+    Some(b"771,49199,"),
+  )
+}
+
+///|
+test "ServerHello extension list must be complete" {
+  let e = tcp(server_hello(b"\x00\x04\x00\x17\x00\x02")).decode()
+  assert_eq(e.app_protocol, None)
+}

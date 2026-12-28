@@ -33,16 +33,23 @@ fn sticky_buffer(name : String) -> String? {
     | "http.server"
     | "dns.query"
     | "tls.sni"
+    | "tls.certs"
+    | "tls.cert_serial"
     | "tls.cert_subject"
     | "tls.cert_issuer"
     | "tls.cert_fingerprint"
     | "ja3.string"
     | "ja3.hash"
+    | "ja3s.hash"
+    | "ja3s.string"
     | "ja4.hash" => Some(name)
+    "tls_cert_serial" => Some("tls.cert_serial")
     "tls_cert_subject" => Some("tls.cert_subject")
     "tls_cert_issuer" => Some("tls.cert_issuer")
     "tls_cert_fingerprint" => Some("tls.cert_fingerprint")
     "tls_sni" => Some("tls.sni")
+    "ja3s_hash" => Some("ja3s.hash")
+    "ja3s_string" => Some("ja3s.string")
     "ja3_hash" => Some("ja3.hash")
     "ja3_string" => Some("ja3.string")
     "dns_query" => Some("dns.query")
