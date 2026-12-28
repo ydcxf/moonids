@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Install MoonBit
@@ -47,6 +47,7 @@ jobs:
       - name: Install Ubuntu Suricata for offline comparison
         run: |
           sudo apt-get update -qq -o Acquire::Retries=3
+          sudo systemctl mask --runtime suricata.service
           sudo apt-get install -y --no-install-recommends suricata
           suricata -V | grep -E 'version 7\.0\.'
       - name: Compare synthetic PCAP alerts in order on Native and Wasm

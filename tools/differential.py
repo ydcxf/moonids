@@ -124,7 +124,7 @@ def http_cases(c):
         'http.request_body; content:"book=map";',
         r'pcre:"/^\/index\?[a-z]+=[0-9]+$/U";',
         'content:"/item/"; http_uri;',
-        'http.header; content:"X-Color|3a 20|blue";',
+        'content:"X-Color|3a 20|blue"; http_header;',
         'http.host.raw; content:"BOOKS.test:80";',
         r'http.host; pcre:"/^books[.]test$/i";',
     ]
@@ -279,7 +279,7 @@ def inspect_both(c, args):
     log = directory / "oracle"
     log.mkdir()
     execute([args.suricata, "-c", str(args.config), "-S", rules, "-r", pcap,
-             "--runmode", "single", "--init-errors-fatal", "-l", str(log)])
+             "--runmode", "single", "--set", "unix-command.enabled=no", "--init-errors-fatal", "-l", str(log)])
     with (log / "eve.json").open(encoding="utf-8") as stream:
         reference = alerts(stream)
     return local, reference
