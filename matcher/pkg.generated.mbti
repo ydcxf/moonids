@@ -43,6 +43,7 @@ pub fn Engine::rule_count(Self) -> Int32
 pub(all) struct Finding {
   alert : @packet.Alert
   action : String
+  target : String?
   buffers : Array[String]
   instances : Array[Int32]
 }

@@ -21,6 +21,7 @@ test "EVE identifies the buffer and keeps raw payload matches separate" {
   }
   let f : @matcher.Finding = {
     action: "drop",
+    target: Some("src_ip"),
     alert,
     buffers: ["payload", "http.uri"],
     instances: [0, 0],
@@ -36,6 +37,11 @@ test "EVE identifies the buffer and keeps raw payload matches separate" {
     ],
   }
   assert_eq(map["moonids"], expected)
+  guard map["alert"] is Object(fields) else { fail("missing alert") }
+  let target : Json = { "ip": "192.0.2.1", "port": 40000 }
+  let source : Json = { "ip": "192.0.2.2", "port": 80 }
+  assert_eq(fields["source"], source)
+  assert_eq(fields["target"], target)
   assert_eq(map["app_proto"], Json("http"))
   assert_true(@output.format_finding(e, f).contains("http.uri[0,2) {2f 61}"))
 }

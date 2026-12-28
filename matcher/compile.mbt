@@ -17,6 +17,7 @@ priv struct Content {
 ///|
 struct CompiledRule {
   action : String
+  target : String?
   header : @rules.CompiledHeader
   alert : @packet.Alert
   programs : Array[Program]
@@ -92,7 +93,7 @@ fn read_window(
 
 ///|
 pub fn is_supported_keyword(name : String) -> Bool {
-  name is ("flow" | "flowbits") ||
+  name is ("flow" | "flowbits" | "target" | "noalert") ||
   name == "pcre" ||
   byte_keyword(name) ||
   is_field(name) ||
@@ -268,6 +269,7 @@ pub fn compile_rule(
   let mut rev = 0U
   let mut msg = ""
   let mut category = ""
+  let mut target = None
   let mut severity = 3
   for keyword in rule.keywords {
     if !is_supported_keyword(keyword.name) ||
@@ -339,6 +341,20 @@ pub fn compile_rule(
         }
         singletons[name] = ()
         match name {
+          "target" => {
+            let v = required_value(keyword)
+            if !(v.text is ("src_ip" | "dest_ip")) {
+              raise @rules.Invalid(
+                v.location,
+                "target must be src_ip or dest_ip",
+              )
+            }
+            target = Some(v.text)
+          }
+          "noalert" => {
+            require_flag(keyword)
+            flow.silent = true
+          }
           "gid" => gid = read_uint(keyword)
           "rev" => rev = read_uint(keyword)
           "msg" => msg = @rules.decode_quoted(required_value(keyword))
@@ -363,6 +379,7 @@ pub fn compile_rule(
   {
     header,
     action: rule.header.action.text,
+    target,
     programs: plan.finish(),
     fields,
     flow,

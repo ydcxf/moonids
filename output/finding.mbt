@@ -19,6 +19,13 @@ pub fn eve_finding(event : @packet.Event, finding : @matcher.Finding) -> Json {
   }
   let result = eve(event.packet, { ..alert, matches: raw, })
   if result is Object(map) {
+    if finding.target is Some(side) && map["alert"] is Object(fields) {
+      let p = event.packet
+      let src = endpoint(p.src_ip, p.src_port)
+      let dst = endpoint(p.dest_ip, p.dest_port)
+      fields["target"] = if side == "src_ip" { src } else { dst }
+      fields["source"] = if side == "src_ip" { dst } else { src }
+    }
     if event.app_protocol is Some(name) {
       map["app_proto"] = Json(name)
     }
@@ -48,4 +55,12 @@ pub fn format_finding(
     )
   }
   out.to_string()
+}
+
+///|
+fn endpoint(ip : String, port : Int32?) -> Json {
+  match port {
+    Some(n) => { "ip": Json(ip), "port": Json(n) }
+    None => { "ip": Json(ip) }
+  }
 }

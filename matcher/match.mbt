@@ -216,6 +216,7 @@ fn Program::match_buffer(
 pub(all) struct Finding {
   alert : @packet.Alert
   action : String
+  target : String?
   buffers : Array[String]
   instances : Array[Int32]
 }
@@ -279,6 +280,7 @@ fn CompiledRule::inspect_one(
   Some({
     alert: { ..self.alert, matches, },
     action: self.action,
+    target: self.target,
     buffers,
     instances,
   })

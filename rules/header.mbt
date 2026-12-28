@@ -43,7 +43,11 @@ pub fn compile_header(
     0,
   )
   {
-    protocol,
+    protocol: if protocol == "tcp-pkt" {
+      "tcp"
+    } else {
+      protocol
+    },
     src_ip,
     src_port,
     dest_ip,
@@ -69,7 +73,16 @@ pub fn supports_action(name : String) -> Bool {
 
 ///|
 pub fn supports_protocol(name : String) -> Bool {
-  name is ("ip" | "tcp" | "udp" | "icmp" | "icmpv6" | "http" | "dns" | "tls")
+  name
+  is ("ip"
+  | "tcp"
+  | "tcp-pkt"
+  | "udp"
+  | "icmp"
+  | "icmpv6"
+  | "http"
+  | "dns"
+  | "tls")
 }
 
 ///|
