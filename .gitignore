@@ -5,6 +5,8 @@
 *.local.rules
 *.pcap
 *.pcapng
+__pycache__/
+emerging.rules.tar.gz
 12.*.md
 *计划书*.md
 *申报*.md
