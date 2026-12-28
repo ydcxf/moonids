@@ -23,6 +23,7 @@ struct CompiledRule {
   programs : Array[Program]
   fields : Array[Field]
   flow : FlowSpec
+  threshold : Threshold?
 }
 
 ///|
@@ -94,7 +95,7 @@ fn read_window(
 ///|
 pub fn is_supported_keyword(name : String) -> Bool {
   name is ("flow" | "flowbits" | "target" | "noalert") ||
-  name == "pcre" ||
+  name is ("pcre" | "threshold" | "detection_filter") ||
   @packet.is_transform(name) ||
   byte_keyword(name) ||
   is_field(name) ||
@@ -265,6 +266,7 @@ pub fn compile_rule(
   let plan = builder()
   let fields = []
   let flow = flow_spec()
+  let mut threshold = None
   let singletons : Map[String, Unit] = Map([])
   let mut gid = 1U
   let mut rev = 0U
@@ -353,6 +355,15 @@ pub fn compile_rule(
         }
         singletons[name] = ()
         match name {
+          "threshold" | "detection_filter" => {
+            if threshold is Some(_) {
+              raise @rules.Invalid(
+                keyword.location,
+                "only one threshold is allowed",
+              )
+            }
+            threshold = Some(parse_threshold(keyword))
+          }
           "target" => {
             let v = required_value(keyword)
             if !(v.text is ("src_ip" | "dest_ip")) {
@@ -395,6 +406,7 @@ pub fn compile_rule(
     programs: plan.finish(),
     fields,
     flow,
+    threshold,
     alert: { sid, gid, rev, msg, category, severity, matches: [], },
   }
 }

@@ -5,6 +5,8 @@ struct Engine {
   derived : Array[String]
   fallback : Array[Int32]
   flows : Map[String, Connection]
+  windows : Map[String, Window]
+  timed : Bool
   stateful : Bool
   flow_limit : Int32
   match_limit : Int32
@@ -48,6 +50,8 @@ pub fn Engine::from_rules(
     derived: views.keys().collect(),
     fallback,
     flows: Map([]),
+    windows: Map([]),
+    timed: rules.any(r => r.threshold is Some(_)),
     stateful: rules.any(r => r.flow.uses_state()),
     flow_limit: flow_limit.max(1),
     match_limit: match_limit.max(1),
@@ -95,6 +99,17 @@ fn Engine::scan(
 ) -> Array[Finding] raise @rules.ParseError {
   self.limited.clear()
   let packet = event.packet
+  let time = if self.timed {
+    guard seconds_utc(packet.timestamp) is Some(t) else {
+      raise @rules.Invalid(
+        { line: 1, column: 1, },
+        "invalid packet timestamp for threshold",
+      )
+    }
+    t
+  } else {
+    0L
+  }
   let src = packet_ip(packet.src_ip, 1)
   let dest = packet_ip(packet.dest_ip, 2)
   for port in [packet.src_port, packet.dest_port] {
@@ -175,6 +190,12 @@ fn Engine::scan(
             )
           }
           return []
+        }
+        if !self.allow_alert(rule, src, dest, time) {
+          if selected {
+            ctx.log("[skip] threshold")
+          }
+          continue
         }
         if selected {
           ctx.log(

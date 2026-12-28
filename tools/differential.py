@@ -257,6 +257,19 @@ def transport_cases(c):
               [3600001] if yes else [], udp=True)
 
 
+def threshold_cases(c):
+    # Different client ports keep the packets distinguishable in both EVE
+    # streams. The by_src counter must still be shared across all 12 ports.
+    for index, mode in enumerate(("limit", "threshold", "both", "detection_filter")):
+        port, sid = 9400 + index, 3700000 + index
+        prefix = "detection_filter:" if mode == "detection_filter" else f"threshold:type {mode}, "
+        c.rule(sid, f"udp any any -> any {port}",
+               f'content:"time"; {prefix}track by_src, count 2, seconds 60;')
+        for i in range(12):
+            hit = (i < 2, i % 2 == 1, i == 1, i >= 2)[index]
+            c.add(f"{mode}-{i}", port, b"time" + bytes([i]), [sid] if hit else [], udp=True)
+
+
 def execute(command):
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode:
@@ -347,6 +360,7 @@ def replay(directory, args):
     response_cases(c)
     dns_cases(c)
     transport_cases(c)
+    threshold_cases(c)
     print(f"{len(c.cases)} scenarios, {len(c.rules)} rules, {c.frames} frames, {len(c.expected)} expected alerts")
     if len(c.cases) < 250:
         raise SystemExit("Differential suite must contain at least 250 scenarios")

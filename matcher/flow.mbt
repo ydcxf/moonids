@@ -244,6 +244,7 @@ fn Engine::observe(
 ///|
 pub fn Engine::clear_flows(self : Engine) -> Unit {
   self.flows.clear()
+  self.windows.clear()
 }
 
 ///|
