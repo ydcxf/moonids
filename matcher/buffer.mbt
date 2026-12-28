@@ -1,0 +1,187 @@
+///|
+/// Sticky selectors affect subsequent operations. Legacy keywords below
+/// redirect just the preceding literal and leave the active selector intact.
+fn sticky_buffer(name : String) -> String? {
+  match name {
+    "http.method"
+    | "http.uri"
+    | "http.uri.raw"
+    | "http.header"
+    | "http.header.raw"
+    | "http.host"
+    | "http.host.raw"
+    | "http.header_names"
+    | "http.user_agent"
+    | "http.cookie"
+    | "http.request_body"
+    | "http.response_body"
+    | "http.protocol"
+    | "http.stat_code"
+    | "http.stat_msg"
+    | "http.content_type"
+    | "http.content_len"
+    | "http.request_line"
+    | "http.response_line"
+    | "http.referer"
+    | "http.accept"
+    | "http.connection"
+    | "http.location"
+    | "http.server"
+    | "dns.query"
+    | "tls.sni"
+    | "tls.cert_subject"
+    | "tls.cert_issuer"
+    | "tls.cert_fingerprint"
+    | "ja3.string"
+    | "ja3.hash"
+    | "ja4.hash" => Some(name)
+    "tls_cert_subject" => Some("tls.cert_subject")
+    "tls_cert_issuer" => Some("tls.cert_issuer")
+    "tls_cert_fingerprint" => Some("tls.cert_fingerprint")
+    "tls_sni" => Some("tls.sni")
+    "ja3_hash" => Some("ja3.hash")
+    "ja3_string" => Some("ja3.string")
+    "dns_query" => Some("dns.query")
+    "pkt_data" => Some("payload")
+    _ => None
+  }
+}
+
+///|
+fn legacy_buffer(name : String) -> String? {
+  match name {
+    "http_method" => Some("http.method")
+    "http_uri" => Some("http.uri")
+    "http_raw_uri" => Some("http.uri.raw")
+    "http_header" => Some("http.header")
+    "http_raw_header" => Some("http.header.raw")
+    "http_host" => Some("http.host")
+    "http_raw_host" => Some("http.host.raw")
+    "http_user_agent" => Some("http.user_agent")
+    "http_cookie" => Some("http.cookie")
+    "http_client_body" => Some("http.request_body")
+    "http_stat_code" => Some("http.stat_code")
+    "http_stat_msg" => Some("http.stat_msg")
+    _ => None
+  }
+}
+
+///|
+priv enum Operation {
+  Literal(Content)
+}
+
+///|
+priv struct Program {
+  name : String
+  ops : Array[Operation]
+}
+
+///|
+priv struct Clause {
+  mut name : String
+  fresh : Bool
+  op : Operation
+}
+
+///|
+priv struct Builder {
+  mut active : String
+  mut pending : @rules.Location?
+  clauses : Array[Clause]
+  modifiers : Map[String, Unit]
+}
+
+///|
+fn builder() -> Builder {
+  { active: "payload", pending: None, clauses: [], modifiers: Map([]), }
+}
+
+///|
+fn Builder::check_selector(self : Builder) -> Unit raise @rules.ParseError {
+  if self.pending is Some(loc) {
+    raise @rules.Invalid(loc, "empty buffer selection '\{self.active}'")
+  }
+}
+
+///|
+fn Builder::select(
+  self : Builder,
+  name : String,
+  loc : @rules.Location,
+) -> Unit raise @rules.ParseError {
+  self.check_selector()
+  self.active = name
+  self.pending = Some(loc)
+}
+
+///|
+fn Builder::add(self : Builder, op : Operation) -> Unit {
+  self.clauses.push({ name: self.active, fresh: self.pending is Some(_), op, })
+  self.modifiers.clear()
+  self.pending = None
+}
+
+///|
+fn Builder::modify(
+  self : Builder,
+  key : @rules.Keyword,
+) -> Unit raise @rules.ParseError {
+  guard self.pending is None &&
+    self.clauses.last() is Some(clause) &&
+    clause.op is Literal(content) else {
+    raise @rules.Invalid(key.location, "'\{key.name}' must follow content")
+  }
+  if self.modifiers.contains(key.name) {
+    raise @rules.Invalid(
+      key.location,
+      "duplicate content modifier '\{key.name}'",
+    )
+  }
+  self.modifiers[key.name] = ()
+  if legacy_buffer(key.name) is Some(name) {
+    require_flag(key)
+    if clause.name != "payload" || self.modifiers.contains("rawbytes") {
+      raise @rules.Invalid(key.location, "conflicting buffer modifiers")
+    }
+    clause.name = name
+  } else if key.name == "rawbytes" {
+    require_flag(key)
+    if clause.name != "payload" {
+      raise @rules.Invalid(key.location, "rawbytes requires payload")
+    }
+  } else {
+    content.apply(key)
+  }
+}
+
+///|
+fn Builder::finish(self : Builder) -> Array[Program] raise @rules.ParseError {
+  self.check_selector()
+  let groups : Array[Program] = []
+  let mut saw_fast = false
+  let mut previous = false
+  for clause in self.clauses {
+    if clause.fresh || groups.last().map(g => g.name) != Some(clause.name) {
+      groups.push({ name: clause.name, ops: [], })
+      previous = false
+    }
+    match clause.op {
+      Literal(content) => {
+        content.validate(previous)
+        if content.explicit_fast {
+          if saw_fast {
+            raise @rules.Invalid(
+              content.location,
+              "multiple fast_pattern modifiers in one rule",
+            )
+          }
+          saw_fast = true
+        }
+        previous = previous || !content.negated
+      }
+    }
+    groups[groups.length() - 1].ops.push(clause.op)
+  }
+  groups
+}

@@ -1,6 +1,10 @@
 ///|
 priv struct Content {
   bytes : Bytes
+  negated : Bool
+  mut starts : Bool
+  mut ends : Bool
+  mut slice : Bytes?
   location : @rules.Location
   mut nocase : Bool
   mut explicit_fast : Bool
@@ -15,7 +19,7 @@ struct CompiledRule {
   action : String
   header : @rules.CompiledHeader
   alert : @packet.Alert
-  contents : Array[Content]
+  programs : Array[Program]
 }
 
 ///|
@@ -83,6 +87,8 @@ fn read_window(
 
 ///|
 pub fn is_supported_keyword(name : String) -> Bool {
+  sticky_buffer(name) is Some(_) ||
+  legacy_buffer(name) is Some(_) ||
   name
   is ("sid"
   | "gid"
@@ -98,18 +104,15 @@ pub fn is_supported_keyword(name : String) -> Bool {
   | "offset"
   | "depth"
   | "distance"
-  | "within")
+  | "within"
+  | "startswith"
+  | "endswith"
+  | "rawbytes")
 }
 
 ///|
-/// Identify supported names whose value selects a feature outside the current matcher.
-pub fn unsupported_variant(keyword : @rules.Keyword) -> String? {
-  match (keyword.name, keyword.value) {
-    ("content", Some(value)) if value.text.has_prefix("!") =>
-      Some("content:negated")
-    ("fast_pattern", Some(_)) => Some("fast_pattern:modifier")
-    _ => None
-  }
+pub fn unsupported_variant(_keyword : @rules.Keyword) -> String? {
+  None
 }
 
 ///|
@@ -132,9 +135,37 @@ fn Content::apply(
       require_flag(keyword)
       self.nocase = true
     }
-    "fast_pattern" => {
+    "startswith" => {
       require_flag(keyword)
+      self.starts = true
+    }
+    "endswith" => {
+      require_flag(keyword)
+      self.ends = true
+    }
+    "fast_pattern" => {
+      if self.negated {
+        raise @rules.Invalid(
+          keyword.location,
+          "cannot prefilter a negated literal",
+        )
+      }
       self.explicit_fast = true
+      if keyword.value is Some(v) && v.text != "only" {
+        guard v.text.split(",").collect() is [a, b] else {
+          raise @rules.Invalid(v.location, "expected only or offset,length")
+        }
+        let i = @string.parse_int(a.trim()) catch {
+          _ => raise @rules.Invalid(v.location, "invalid fast_pattern offset")
+        }
+        let n = @string.parse_int(b.trim()) catch {
+          _ => raise @rules.Invalid(v.location, "invalid fast_pattern length")
+        }
+        if i < 0 || n <= 0 || i > self.bytes.length() - n {
+          raise @rules.Invalid(v.location, "fast_pattern slice outside content")
+        }
+        self.slice = Some(self.bytes[i:i + n].to_owned())
+      }
     }
     "offset" => self.offset = Some(read_window(keyword, 0))
     "depth" => self.depth = Some(read_window(keyword, 1))
@@ -150,6 +181,19 @@ fn Content::validate(
   previous : Bool,
 ) -> Unit raise @rules.ParseError {
   let relative = self.distance is Some(_) || self.within is Some(_)
+  if self.starts &&
+    (relative || self.offset is Some(_) || self.depth is Some(_)) {
+    raise @rules.Invalid(
+      self.location,
+      "startswith conflicts with a byte window",
+    )
+  }
+  if self.ends && (self.within is Some(_) || self.depth is Some(_)) {
+    raise @rules.Invalid(
+      self.location,
+      "endswith conflicts with a bounded window",
+    )
+  }
   if relative && !previous {
     raise @rules.Invalid(
       self.location,
@@ -200,9 +244,8 @@ pub fn compile_rule(
 ) -> CompiledRule raise @rules.ParseError {
   let sid = read_sid(rule)
   let header = @rules.compile_header(rule.header, vars)
-  let contents : Array[Content] = []
+  let plan = builder()
   let singletons : Map[String, Unit] = Map([])
-  let modifiers : Map[String, Unit] = Map([])
   let mut gid = 1U
   let mut rev = 0U
   let mut msg = ""
@@ -216,38 +259,55 @@ pub fn compile_rule(
         "unsupported keyword '\{keyword.name}'",
       )
     }
+    if sticky_buffer(keyword.name) is Some(buffer) {
+      require_flag(keyword)
+      plan.select(buffer, keyword.location)
+      continue
+    }
+    if legacy_buffer(keyword.name) is Some(_) {
+      plan.modify(keyword)
+      continue
+    }
     match keyword.name {
       "sid" => ()
       "reference" | "metadata" => ignore(required_value(keyword))
       "content" => {
-        contents.push({
-          bytes: @rules.decode_content(required_value(keyword)),
-          location: keyword.location,
-          nocase: false,
-          explicit_fast: false,
-          offset: None,
-          depth: None,
-          distance: None,
-          within: None,
-        })
-        modifiers.clear()
-      }
-      "offset" | "depth" | "distance" | "within" | "nocase" | "fast_pattern" => {
-        guard contents.last() is Some(content) else {
-          raise @rules.Invalid(
-            keyword.location,
-            "'\{keyword.name}' must follow content",
-          )
+        let token = required_value(keyword)
+        let negated = token.text.has_prefix("!")
+        let value : @rules.Token = if negated {
+          {
+            text: token.text[1:].trim().to_owned(),
+            location: { ..token.location, column: token.location.column + 1, },
+          }
+        } else {
+          token
         }
-        if modifiers.contains(keyword.name) {
-          raise @rules.Invalid(
-            keyword.location,
-            "duplicate content modifier '\{keyword.name}'",
-          )
-        }
-        modifiers[keyword.name] = ()
-        content.apply(keyword)
+        plan.add(
+          Literal({
+            bytes: @rules.decode_content(value),
+            negated,
+            location: keyword.location,
+            nocase: false,
+            explicit_fast: false,
+            slice: None,
+            starts: false,
+            ends: false,
+            offset: None,
+            depth: None,
+            distance: None,
+            within: None,
+          }),
+        )
       }
+      "offset"
+      | "depth"
+      | "distance"
+      | "within"
+      | "nocase"
+      | "fast_pattern"
+      | "startswith"
+      | "endswith"
+      | "rawbytes" => plan.modify(keyword)
       name => {
         if singletons.contains(name) {
           raise @rules.Invalid(keyword.location, "duplicate keyword '\{name}'")
@@ -273,25 +333,40 @@ pub fn compile_rule(
       }
     }
   }
-  let mut explicit_count = 0
-  for i, content in contents {
-    content.validate(i != 0)
-    if content.explicit_fast {
-      explicit_count += 1
-      if explicit_count > 1 {
-        raise @rules.Invalid(
-          content.location,
-          "multiple fast_pattern modifiers in one rule",
-        )
-      }
-    }
-  }
   {
     header,
     action: rule.header.action.text,
-    contents,
+    programs: plan.finish(),
     alert: { sid, gid, rev, msg, category, severity, matches: [], },
   }
+}
+
+///|
+fn CompiledRule::anchor(
+  self : CompiledRule,
+  index : Int32,
+) -> (String, @prefilter.Pattern)? {
+  let mut longest : (String, @prefilter.Pattern)? = None
+  let mut length = 0
+  for group in self.programs {
+    for op in group.ops {
+      if op is Literal(c) && !c.negated {
+        let pattern : @prefilter.Pattern = {
+          bytes: c.slice.unwrap_or(c.bytes),
+          nocase: c.nocase,
+          rule_index: index,
+        }
+        if c.explicit_fast {
+          return Some((group.name, pattern))
+        }
+        if c.bytes.length() > length {
+          longest = Some((group.name, pattern))
+          length = c.bytes.length()
+        }
+      }
+    }
+  }
+  longest
 }
 
 ///|
@@ -299,20 +374,5 @@ pub fn CompiledRule::fast_pattern(
   self : CompiledRule,
   rule_index : Int32,
 ) -> @prefilter.Pattern? {
-  let mut longest : @prefilter.Pattern? = None
-  for content in self.contents {
-    let pattern : @prefilter.Pattern = {
-      bytes: content.bytes,
-      nocase: content.nocase,
-      rule_index,
-    }
-    if content.explicit_fast {
-      return Some(pattern)
-    }
-    if longest is None ||
-      content.bytes.length() > longest.unwrap().bytes.length() {
-      longest = Some(pattern)
-    }
-  }
-  longest
+  self.anchor(rule_index).map(pair => pair.1)
 }

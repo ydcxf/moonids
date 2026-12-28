@@ -92,7 +92,7 @@ test "no pattern produces a nonfatal warning" {
 
 ///|
 test "unsupported keywords can be skipped with an explicit option" {
-  let report = examine("sid:3; http.uri; content:\"/demo\";")
+  let report = examine("sid:3; file.magic; content:\"/demo\";")
   assert_false(report.can_run())
   assert_true(report.can_run(skip_unsupported=true))
   assert_eq(report.compiled.length(), 0)
@@ -100,22 +100,22 @@ test "unsupported keywords can be skipped with an explicit option" {
 }
 
 ///|
-test "negated content is reported as an unsupported variant" {
+test "negated content is compiled and still warns about a missing anchor" {
   let report = examine("sid:3; content:!\"Hi\";")
-  assert_true(report.issues[0].level is Unsupported)
-  assert_eq(report.issues[0].message, "unsupported keyword 'content:negated'")
+  assert_true(report.can_run())
+  assert_true(report.issues[0].level is Warning)
 }
 
 ///|
 test "inventory counts shared and unsupported features separately" {
-  let source = "alert ssh $HOME_NET any -> any 80 (http.uri; content:\"/demo\"; sid:1;)\nalert tcp any any -> any any (content:!\"demo\"; sid:2;)\ninvalid rule"
+  let source = "alert ssh $HOME_NET any -> any 80 (file.magic; content:\"/demo\"; sid:1;)\nalert tcp any any -> any any (content:!\"demo\"; lua:\"local\"; sid:2;)\ninvalid rule"
   let report = @lint.inventory(source)
   assert_eq(report.parsed_count, 2)
   assert_eq(report.syntax_errors.length(), 1)
   assert_eq(report.supported_keywords.get("sid"), Some(2))
-  assert_eq(report.supported_keywords.get("content"), Some(1))
-  assert_eq(report.unsupported_keywords.get("http.uri"), Some(1))
-  assert_eq(report.unsupported_keywords.get("content:negated"), Some(1))
+  assert_eq(report.supported_keywords.get("content"), Some(2))
+  assert_eq(report.unsupported_keywords.get("file.magic"), Some(1))
+  assert_eq(report.unsupported_keywords.get("lua"), Some(1))
   assert_eq(report.unsupported_protocols.get("ssh"), Some(1))
   assert_eq(report.rules_using_unsupported_features, 2)
 }

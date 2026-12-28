@@ -1,25 +1,30 @@
 ///|
 struct Engine {
   rules : Array[CompiledRule]
-  prefilter : @prefilter.Index
+  indexes : Map[String, @prefilter.Index]
   fallback : Array[Int32]
 }
 
 ///|
 pub fn Engine::from_rules(rules : ArrayView[CompiledRule]) -> Engine {
-  let patterns = []
+  let patterns : Map[String, Array[@prefilter.Pattern]] = Map([])
   let fallback = []
   for i, rule in rules {
-    match rule.fast_pattern(i) {
-      Some(pattern) => patterns.push(pattern)
+    match rule.anchor(i) {
+      Some((name, pattern)) =>
+        if patterns.get(name) is Some(entries) {
+          entries.push(pattern)
+        } else {
+          patterns[name] = [pattern]
+        }
       None => fallback.push(i)
     }
   }
-  {
-    rules: rules.to_owned(),
-    prefilter: @prefilter.Index::new(patterns),
-    fallback,
+  let indexes = Map([])
+  for name, entries in patterns {
+    indexes[name] = @prefilter.Index::new(entries)
   }
+  { rules: rules.to_owned(), indexes, fallback, }
 }
 
 ///|
@@ -66,15 +71,25 @@ pub fn Engine::inspect_event(
     Icmp => "icmp"
     Icmpv6 => "icmpv6"
   }
-  let candidates = self.prefilter.candidates(packet.payload)
-  for index in self.fallback {
-    candidates.push(index)
+  let candidates = self.fallback.copy()
+  for name, index in self.indexes {
+    if event.buffer(name) is Some(data) {
+      candidates.append(index.candidates(data))
+    }
+    if event.alternatives.get(name) is Some(others) {
+      for data in others {
+        candidates.append(index.candidates(data))
+      }
+    }
   }
-  if !self.fallback.is_empty() {
-    candidates.sort()
-  }
+  candidates.sort()
   let alerts = []
+  let mut previous = -1
   for index in candidates {
+    if index == previous {
+      continue
+    }
+    previous = index
     if self.rules[index].inspect_one(event, protocol, src, dest) is Some(alert) {
       if alert.action == "pass" {
         return []

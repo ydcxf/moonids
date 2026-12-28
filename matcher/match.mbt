@@ -23,82 +23,146 @@ fn bytes_match(
 }
 
 ///|
-fn first_ending_at_or_after(paths : Array[MatchPath], lower : Int64) -> Int32 {
-  let mut left = 0
-  let mut right = paths.length()
-  while left < right {
-    let middle = left + (right - left) / 2
-    if paths[middle].span.end.to_int64() < lower {
-      left = middle + 1
-    } else {
-      right = middle
-    }
-  }
-  left
+priv struct Position {
+  cursor : Int32
+  path : MatchPath?
 }
 
 ///|
-/// For a fixed match, every predecessor with an end in this interval is equivalent
-/// to later contents. Keeping one such predecessor avoids exponential backtracking.
-fn Content::predecessor(
+priv struct Choice {
+  state : Position
+  next : Int32?
+}
+
+///|
+priv struct Attempt {
+  step : Int32
+  state : Position
+  from : Int32
+}
+
+///|
+fn found(state : Position, start : Int32, end : Int32, next : Int32?) -> Choice {
+  let path = { span: { start, end, }, previous: state.path, }
+  { state: { cursor: end, path: Some(path), }, next, }
+}
+
+///|
+fn advance(state : Position) -> Choice {
+  { state, next: None, }
+}
+
+///|
+fn Content::search(
   self : Content,
-  paths : Array[MatchPath],
-  start : Int32,
-  end : Int32,
-) -> MatchPath? {
-  let distance = self.distance.unwrap_or(0).to_int64()
-  let lower = match self.within {
-    Some(width) => end.to_int64() - distance - width.to_int64()
-    None => 0L
+  data : Bytes,
+  state : Position,
+  from : Int32,
+) -> Choice? {
+  let relative = self.distance is Some(_) || self.within is Some(_)
+  let left = if relative {
+    state.cursor + self.distance.unwrap_or(0)
+  } else {
+    self.offset.unwrap_or(0)
   }
-  let upper = start.to_int64() - distance
-  match paths.get(first_ending_at_or_after(paths, lower)) {
-    Some(path) if path.span.end.to_int64() <= upper => Some(path)
-    _ => None
+  let width = if relative { self.within } else { self.depth }
+  let right = match width {
+    None => data.length()
+    Some(n) => (left + n).min(data.length())
   }
-}
-
-///|
-fn find_paths(rule : CompiledRule, payload : Bytes) -> Array[@packet.Span]? {
-  if rule.contents.is_empty() {
-    return Some([])
+  let size = self.bytes.length()
+  let last = if self.starts { (right - size).min(0) } else { right - size }
+  let first = if self.ends {
+    from.max(left).max(data.length() - size)
+  } else {
+    from.max(left)
   }
-  let mut previous : Array[MatchPath] = []
-  for content in rule.contents {
-    let relative = content.distance is Some(_) || content.within is Some(_)
-    let start = content.offset.unwrap_or(0)
-    let limit = match content.depth {
-      Some(width) => (start + width).min(payload.length())
-      None => payload.length()
-    }
-    let size = content.bytes.length()
-    let next = []
-    for at in start..<(limit - size + 1).max(start) {
-      let end = at + size
-      if bytes_match(payload, at, content.bytes, content.nocase) {
-        let path = if relative {
-          content.predecessor(previous, at, end)
-        } else {
-          previous.get(0)
+  if first <= last {
+    for at in first..<=last {
+      if bytes_match(data, at, self.bytes, self.nocase) {
+        if self.negated {
+          return None
         }
-        if !relative || path is Some(_) {
-          next.push({ span: { start: at, end, }, previous: path, })
-        }
+        return Some(
+          found(
+            state,
+            at,
+            at + size,
+            if at < last {
+              Some(at + 1)
+            } else {
+              None
+            },
+          ),
+        )
       }
     }
-    if next.is_empty() {
-      return None
-    }
-    previous = next
   }
-  let matches = []
-  let mut link = previous.get(0)
-  while link is Some(path) {
-    matches.push(path.span)
-    link = path.previous
+  if self.negated {
+    Some(advance(state))
+  } else {
+    None
   }
+}
 
-  Some(matches.rev())
+///|
+fn Operation::apply(
+  self : Operation,
+  data : Bytes,
+  state : Position,
+  from : Int32,
+) -> Choice? {
+  match self {
+    Literal(c) => c.search(data, state, from)
+  }
+}
+
+///|
+/// Only an unresolved alternative needs a stack slot. State is immutable so
+/// failing a relative test cannot change a retry's cursor or earlier spans.
+fn Program::evaluate(self : Program, data : Bytes) -> Array[@packet.Span]? {
+  let initial : Position = { cursor: 0, path: None, }
+  let stack : Array[Attempt] = [{ step: 0, state: initial, from: 0, }]
+  while stack.pop() is Some(attempt) {
+    let i = attempt.step
+    guard self.ops[i].apply(data, attempt.state, attempt.from) is Some(choice) else {
+      continue
+    }
+    if i + 1 == self.ops.length() {
+      let spans = []
+      let mut link = choice.state.path
+      while link is Some(path) {
+        spans.push(path.span)
+        link = path.previous
+      }
+      return Some(spans.rev())
+    }
+    if choice.next is Some(from) {
+      stack.push({ ..attempt, from, })
+    }
+    stack.push({ step: i + 1, state: choice.state, from: 0, })
+  }
+  None
+}
+
+///|
+fn Program::match_buffer(
+  self : Program,
+  event : @packet.Event,
+) -> Array[@packet.Span]? {
+  if event.buffer(self.name) is Some(primary) {
+    if self.evaluate(primary) is Some(spans) {
+      return Some(spans)
+    }
+  }
+  if event.alternatives.get(self.name) is Some(others) {
+    for data in others {
+      if self.evaluate(data) is Some(spans) {
+        return Some(spans)
+      }
+    }
+  }
+  None
 }
 
 ///|
@@ -131,11 +195,16 @@ fn CompiledRule::inspect_one(
     is Some(_) {
     return None
   }
-  find_paths(self, packet.payload).map(matches => {
-    alert: { ..self.alert, matches, },
-    action: self.action,
-    buffers: Array::make(matches.length(), "payload"),
-  })
+  let matches = []
+  let buffers = []
+  for group in self.programs {
+    guard group.match_buffer(event) is Some(spans) else { return None }
+    for span in spans {
+      matches.push(span)
+      buffers.push(group.name)
+    }
+  }
+  Some({ alert: { ..self.alert, matches, }, action: self.action, buffers, })
 }
 
 ///|
