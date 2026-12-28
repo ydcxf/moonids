@@ -11,6 +11,8 @@ import {
 // Values
 pub fn load(String, @rules.Variables, skip_unsupported? : Bool) -> RuleSet
 
+pub fn read_pcap(Bytes) -> @packet.Capture raise @packet.CaptureError
+
 // Errors
 
 // Types and methods
@@ -23,6 +25,10 @@ pub(all) struct RuleSet {
 
 // Type aliases
 pub using @packet {type Alert}
+
+pub using @packet {type Capture}
+
+pub using @packet {type CaptureError}
 
 pub using @matcher {type Engine}
 

@@ -6,8 +6,13 @@ import {
 }
 
 // Values
+pub fn read_pcap(Bytes) -> Capture raise CaptureError
 
 // Errors
+#derive(@debug.Debug)
+pub(all) suberror CaptureError {
+  BadCapture(Int32, String)
+}
 
 // Types and methods
 #derive(@debug.Debug)
@@ -19,6 +24,12 @@ pub(all) struct Alert {
   category : String
   severity : Int32
   matches : Array[Span]
+}
+
+#derive(@debug.Debug)
+pub(all) struct Capture {
+  events : Array[Event]
+  skipped : Int32
 }
 
 #derive(@debug.Debug)

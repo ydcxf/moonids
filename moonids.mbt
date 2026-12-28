@@ -2,6 +2,9 @@
 pub using @packet {
   type Packet,
   type Event,
+  type Capture,
+  type CaptureError,
+  read_pcap,
   type Protocol,
   type Alert,
   type Span,
