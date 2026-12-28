@@ -170,6 +170,20 @@ def http_cases(c):
             c.add(f"http-{index}-{i}", 80, request.encode(), expected, reply.encode())
 
 
+def response_cases(c):
+    c.rule(3150001, "http any 80 -> any any",
+           'flow:established,to_client; file.data; content:"hello"; startswith;')
+    c.rule(3150002, "http any any -> any 80",
+           'flow:established,to_server; http.start; content:"Cookie: color=green|0d 0a 0d 0a|"; endswith;')
+    for i in range(12):
+        color = "green" if i % 2 == 0 else "red"
+        payload = "hello" if i % 3 == 0 else "world"
+        req = f"GET /books/{i} HTTP/1.1\r\nHost: books.test\r\nCookie: color={color}\r\n\r\n"
+        resp = f"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n{payload}"
+        ids = ([3150002] if i % 2 == 0 else []) + ([3150001] if i % 3 == 0 else [])
+        c.add(f"file-{i}", 80, req.encode(), ids, resp.encode())
+
+
 def dns_cases(c):
     checks = [
         'content:".books.test"; endswith;',
@@ -330,6 +344,7 @@ def host_probe(directory, args):
 def replay(directory, args):
     c = Corpus(directory)
     http_cases(c)
+    response_cases(c)
     dns_cases(c)
     transport_cases(c)
     print(f"{len(c.cases)} scenarios, {len(c.rules)} rules, {c.frames} frames, {len(c.expected)} expected alerts")

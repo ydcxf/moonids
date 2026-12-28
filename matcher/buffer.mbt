@@ -24,6 +24,10 @@ fn sticky_buffer(name : String) -> String? {
     | "http.response_line"
     | "http.referer"
     | "http.accept"
+    | "http.start"
+    | "http.accept_lang"
+    | "http.accept_enc"
+    | "file.data"
     | "http.connection"
     | "http.location"
     | "http.server"
@@ -42,6 +46,10 @@ fn sticky_buffer(name : String) -> String? {
     "ja3_hash" => Some("ja3.hash")
     "ja3_string" => Some("ja3.string")
     "dns_query" => Some("dns.query")
+    "http_start" => Some("http.start")
+    "http_request_line" => Some("http.request_line")
+    "http_response_line" => Some("http.response_line")
+    "file_data" => Some("file.data")
     "pkt_data" => Some("payload")
     _ => None
   }
@@ -59,6 +67,7 @@ fn legacy_buffer(name : String) -> String? {
     "http_raw_host" => Some("http.host.raw")
     "http_user_agent" => Some("http.user_agent")
     "http_cookie" => Some("http.cookie")
+    "http_server_body" => Some("http.response_body")
     "http_client_body" => Some("http.request_body")
     "http_stat_code" => Some("http.stat_code")
     "http_stat_msg" => Some("http.stat_msg")

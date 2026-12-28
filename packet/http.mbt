@@ -250,6 +250,8 @@ fn decode_http(data : Bytes, buffers : Map[String, Bytes]) -> Bool? {
     }
     i += n + 2
   }
+  let start = Buffer()
+  start.write_bytesview(head[:first + 2])
   let header = Buffer()
   let names = Buffer()
   names.write_bytesview(b"\r\n")
@@ -259,6 +261,10 @@ fn decode_http(data : Bytes, buffers : Map[String, Bytes]) -> Bool? {
     fields[key] = value
     names.write_bytesview(name)
     names.write_bytesview(b"\r\n")
+    start.write_bytesview(name)
+    start.write_bytesview(b": ")
+    start.write_bytesview(value)
+    start.write_bytesview(b"\r\n")
     if key == (if request { "cookie" } else { "set-cookie" }) {
       out["http.cookie"] = value
       continue
@@ -269,6 +275,8 @@ fn decode_http(data : Bytes, buffers : Map[String, Bytes]) -> Bool? {
     header.write_bytesview(b"\r\n")
     match key {
       "host" => if !out.contains("http.host") { set_host(out, value) }
+      "accept-encoding" => out["http.accept_enc"] = value
+      "accept-language" => out["http.accept_lang"] = value
       "user-agent" => out["http.user_agent"] = value
       "content-type" => out["http.content_type"] = value
       "content-length" => out["http.content_len"] = value
@@ -280,9 +288,21 @@ fn decode_http(data : Bytes, buffers : Map[String, Bytes]) -> Bool? {
   names.write_bytesview(b"\r\n")
   out["http.header_names"] = names.to_bytes()
   out["http.header"] = header.to_bytes()
-  out["http.header.raw"] = raw.to_owned()
-  if http_body(data[end + 4:], fields, request) is Some(body) {
-    out[if request { "http.request_body" } else { "http.response_body" }] = body
+  out["http.header.raw"] = data[first + 2:end + 4].to_owned()
+  start.write_bytesview(b"\r\n")
+  out["http.start"] = start.to_bytes()
+  let plain = match fields.get("content-encoding") {
+    Some(encoding) => ascii_lower(encoding) == b"identity"
+    None => true
+  }
+  if (request || plain) &&
+    http_body(data[end + 4:], fields, request) is Some(body) {
+    if request {
+      out["http.request_body"] = body
+    } else {
+      out["http.response_body"] = body
+      out["file.data"] = body
+    }
   }
   for key, value in out {
     buffers[key] = value

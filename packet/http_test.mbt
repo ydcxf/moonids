@@ -51,7 +51,9 @@ test "header normalization excludes cookies and supports repeated fields" {
   )
   assert_eq(
     e.buffer("http.header.raw"),
-    Some(b"uSer-aGent:  Test \t\r\nCookie: color=red\r\nX-a: a\r\nX-a: b\r\n"),
+    Some(
+      b"uSer-aGent:  Test \t\r\nCookie: color=red\r\nX-a: a\r\nX-a: b\r\n\r\n",
+    ),
   )
 }
 
@@ -118,4 +120,37 @@ test "event allows an upstream decoder to attach independent data" {
   e.buffers["app.label"] = b"custom"
   assert_eq(e.buffer("app.label"), Some(b"custom"))
   assert_eq(e.packet.payload, b"raw")
+}
+
+///|
+test "HTTP start includes normalized cookies, raw headers retain blank line" {
+  let e = tcp(
+    b"GET / HTTP/1.1\r\nCookie:  color=green\r\nAccept-Language: en\r\nAccept-Encoding: gzip\r\n\r\n",
+  ).decode()
+  assert_eq(
+    e.buffer("http.start"),
+    Some(
+      b"GET / HTTP/1.1\r\nCookie: color=green\r\nAccept-Language: en\r\nAccept-Encoding: gzip\r\n\r\n",
+    ),
+  )
+  assert_eq(e.buffer("http.accept_lang"), Some(b"en"))
+  assert_eq(e.buffer("http.accept_enc"), Some(b"gzip"))
+  assert_true(e.buffer("http.header.raw").unwrap().has_suffix(b"\r\n\r\n"))
+}
+
+///|
+test "file data view only uses available identity-encoded response bytes" {
+  let e = tcp(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc").decode()
+  assert_eq(e.buffer("file.data"), Some(b"abc"))
+  let encoded = tcp(
+    b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nabc",
+  ).decode()
+  assert_eq(encoded.buffer("file.data"), None)
+  assert_eq(encoded.buffer("http.response_body"), None)
+  assert_eq(
+    tcp(b"POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc")
+    .decode()
+    .buffer("file.data"),
+    None,
+  )
 }
