@@ -174,16 +174,16 @@ fn Program::evaluate(self : Program, data : Bytes) -> Array[@packet.Span]? {
 fn Program::match_buffer(
   self : Program,
   event : @packet.Event,
-) -> Array[@packet.Span]? {
+) -> (Int32, Array[@packet.Span])? {
   if event.buffer(self.name) is Some(primary) {
     if self.evaluate(primary) is Some(spans) {
-      return Some(spans)
+      return Some((0, spans))
     }
   }
   if event.alternatives.get(self.name) is Some(others) {
-    for data in others {
+    for i, data in others {
       if self.evaluate(data) is Some(spans) {
-        return Some(spans)
+        return Some((i + 1, spans))
       }
     }
   }
@@ -198,6 +198,7 @@ pub(all) struct Finding {
   alert : @packet.Alert
   action : String
   buffers : Array[String]
+  instances : Array[Int32]
 }
 
 ///|
@@ -231,14 +232,23 @@ fn CompiledRule::inspect_one(
   }
   let matches = []
   let buffers = []
+  let instances = []
   for group in self.programs {
-    guard group.match_buffer(event) is Some(spans) else { return None }
+    guard group.match_buffer(event) is Some((instance, spans)) else {
+      return None
+    }
     for span in spans {
       matches.push(span)
       buffers.push(group.name)
+      instances.push(instance)
     }
   }
-  Some({ alert: { ..self.alert, matches, }, action: self.action, buffers, })
+  Some({
+    alert: { ..self.alert, matches, },
+    action: self.action,
+    buffers,
+    instances,
+  })
 }
 
 ///|

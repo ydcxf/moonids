@@ -75,15 +75,15 @@ fn run(
     print_issue(path, issue)
   }
   guard rules.engine is Some(engine) else { return 1 }
-  let input = read_packets(packets)
+  let input = read_events(packets)
   // Validate every decoded packet before writing any results.
-  let alerts = [ for packet in input => engine.inspect(packet) ]
-  for i, packet in input {
+  let alerts = [ for event in input => engine.inspect_event(event) ]
+  for i, event in input {
     for alert in alerts[i] {
       if human {
-        println(@output.summary(packet, alert))
+        println(@output.format_finding(event, alert))
       } else {
-        println(@output.eve(packet, alert).stringify())
+        println(@output.eve_finding(event, alert).stringify())
       }
     }
   }
@@ -99,7 +99,7 @@ fn usage() -> Unit {
   )
   eprintln("  moon run cmd/main -- check --inventory <rules>...")
   eprintln(
-    "  moon run cmd/main -- run <rules> <packets.json> [--vars <json>] [--skip-unsupported] [--summary]",
+    "  moon run cmd/main -- run <rules> <packets.json|capture.pcap> [--vars <json>] [--skip-unsupported] [--summary]",
   )
 }
 

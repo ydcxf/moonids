@@ -42,6 +42,7 @@ pub(all) struct Finding {
   alert : @packet.Alert
   action : String
   buffers : Array[String]
+  instances : Array[Int32]
 }
 
 // Type aliases

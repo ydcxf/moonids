@@ -3,11 +3,16 @@ package "ydcxf/moonids/output"
 
 import {
   "moonbitlang/core/json",
+  "ydcxf/moonids/matcher",
   "ydcxf/moonids/packet",
 }
 
 // Values
 pub fn eve(@packet.Packet, @packet.Alert) -> @json.Json
+
+pub fn eve_finding(@packet.Event, @matcher.Finding) -> @json.Json
+
+pub fn format_finding(@packet.Event, @matcher.Finding) -> String
 
 pub fn summary(@packet.Packet, @packet.Alert) -> String
 
