@@ -110,3 +110,10 @@ test "POSIX digits in a Suricata catalog rule" {
   assert_true(matches(rule, b"Book42"))
   assert_false(matches(rule, b"BookXY"))
 }
+
+///|
+test "Unicode property checks run through the Suricata option scanner" {
+  let rule = "pcre:\"/^Book\\p{L}+$/\";"
+  assert_true(matches(rule, b"BookX"))
+  assert_false(matches(rule, b"Book2"))
+}

@@ -3,13 +3,14 @@ priv enum Part {
   Interval(Int32, Int32)
   Special(Char)
   Posix(PosixClass, Bool)
+  Property(Array[Int32], Bool)
 }
 
 ///|
 priv struct CharSet {
   parts : Array[Part]
   neg : Bool
-  caseless : Bool
+  flags : Int32
 }
 
 ///|
@@ -27,18 +28,29 @@ fn fold(b : Int32) -> Int32 {
 }
 
 ///|
-fn Part::accept(self : Part, b : Int32) -> Bool {
+fn Part::accept(self : Part, b : Int32, flags : Int32) -> Bool {
   match self {
     Interval(lo, hi) => b >= lo && b <= hi
-    Posix(kind, neg) => kind.accept(b) != neg
+    Property(spans, neg) => in_set(spans, b) != neg
+    Posix(kind, neg) => unicode_posix(kind, b, flags) != neg
     Special(ch) => {
       let lower = fold(ch.to_int())
       let yes = match lower {
-        119 => word(b)
-        100 => b is (48..<=57)
-        104 => b is (9 | 32 | 160)
-        118 => b is (10..<=13 | 133)
-        _ => b is (9..<=13 | 32)
+        119 => char_word(b, flags)
+        100 =>
+          if (flags & (UCP | ASCII_DIGIT)) == UCP {
+            ucd("nd", b)
+          } else {
+            b is (48..<=57)
+          }
+        104 => horizontal(b)
+        118 => vertical(b)
+        _ =>
+          if (flags & (UCP | ASCII_SPACE)) == UCP {
+            ucd("xsp", b)
+          } else {
+            b is (9..<=13 | 32)
+          }
       }
       if lower != ch.to_int() {
         !yes
@@ -52,9 +64,23 @@ fn Part::accept(self : Part, b : Int32) -> Bool {
 ///|
 fn CharSet::matches(self : CharSet, b : Int32) -> Bool {
   for part in self.parts {
-    if part.accept(b) ||
-      (self.caseless && b is (65..<=90 | 97..<=122) && part.accept(b ^ 32)) {
+    if part.accept(b, self.flags) {
       return !self.neg
+    }
+    if (self.flags & 1) != 0 && part is Interval(lo, hi) {
+      if (self.flags & (UTF | UCP)) != 0 {
+        if unicode_data.folding.get(b) is Some(group) {
+          for other in group {
+            if other >= lo &&
+              other <= hi &&
+              caseless_allowed(other, b, self.flags) {
+              return !self.neg
+            }
+          }
+        }
+      } else if b is (65..<=90 | 97..<=122) && part.accept(b ^ 32, self.flags) {
+        return !self.neg
+      }
     }
   }
   self.neg
@@ -65,7 +91,7 @@ fn Parser::literal(self : Parser, c : Char) -> Expr {
   Atom({
     parts: [Interval(c.to_int(), c.to_int())],
     neg: false,
-    caseless: self.on('i'),
+    flags: self.flags,
   })
 }
 
@@ -83,6 +109,7 @@ fn Parser::hex(self : Parser) -> Int32 raise RegexError {
 ///|
 fn Parser::escaped_part(self : Parser, c : Char) -> Part raise RegexError {
   let n = match c {
+    'p' | 'P' => return self.property(c == 'P')
     's' | 'S' | 'd' | 'D' | 'w' | 'W' | 'h' | 'H' | 'v' | 'V' =>
       return Special(c)
     'x' =>
@@ -158,7 +185,7 @@ fn Parser::char_set(self : Parser) -> Expr raise RegexError {
   while self.peek() is Some(c) {
     if c == ']' && !parts.is_empty() {
       self.pos += 1
-      return Atom({ parts, neg, caseless: self.on('i'), })
+      return Atom({ parts, neg, flags: self.flags, })
     }
     let item = self.class_item()
     if self.peek() == Some('-') && self.chars.get(self.pos + 1) != Some(']') {

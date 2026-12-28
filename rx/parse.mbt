@@ -185,12 +185,7 @@ fn Parser::escape(self : Parser) -> Expr raise RegexError {
       }
       Sequence(terms)
     }
-    _ =>
-      Atom({
-        parts: [self.escaped_part(c)],
-        neg: false,
-        caseless: self.on('i'),
-      })
+    _ => Atom({ parts: [self.escaped_part(c)], neg: false, flags: self.flags, })
   }
 }
 
@@ -205,7 +200,7 @@ fn Parser::atom(self : Parser, depth : Int32) -> Expr raise RegexError {
       Atom({
         parts: [if self.on('s') { Interval(0, 255) } else { Interval(10, 10) }],
         neg: !self.on('s'),
-        caseless: false,
+        flags: 0,
       })
     '\\' => self.escape()
     '*' | '+' | '?' => raise Syntax(self.pos, "quantifier without an atom")
@@ -315,6 +310,11 @@ pub fn compile(
       raise Unsupported(0, "unknown option '\{ch}'")
     }
     p.flags = p.flags | flag(ch)
+  }
+  while p.chars.length() >= p.pos + 6 &&
+        String::from_array(p.chars[p.pos:p.pos + 6]) == "(*UCP)" {
+    p.flags = p.flags | UCP
+    p.pos += 6
   }
   let root = p.expression(0)
   if p.peek() is Some(_) {

@@ -236,3 +236,33 @@ test "POSIX classes respect unsigned bytes, mixed sets and inner negation" {
   assert_true(invalid("[:alpha:]"))
   assert_true(invalid("[[.collating.]]"))
 }
+
+///|
+test "PCRE2 property names, categories and scripts on bytes" {
+  assert_eq(find("^Book\\p{L}+$", b"BookX"), Some((0, 5)))
+  assert_eq(find("^Book\\p{L}+$", b"Book9"), None)
+  assert_eq(find("\\pL\\PL", b"3\xE9 "), Some((1, 3)))
+  assert_eq(find("[\\p{L&}\\p{Nd}]+", b"_X\xF62"), Some((1, 4)))
+  assert_eq(find("\\p{^L}+", b"a9!"), Some((1, 3)))
+  assert_eq(find("\\P{^L}+", b"5A"), Some((1, 2)))
+  assert_eq(find("\\p{Sc=Latn}+\\p{bc:EN}", b"Book7"), Some((0, 5)))
+  assert_eq(find("\\p{script_extensions:Latin}+", b"9\xe9"), Some((1, 2)))
+  assert_eq(find("\\p{ASCII-Hex_Digit}+", b"Z3af!"), Some((1, 4)))
+  assert_eq(find("\\p{Uppercase}+", b"HELLO"), Some((0, 5)))
+  assert_eq(find("\\p{Lu}+", b"desk", flags="i"), Some((0, 4)))
+  assert_true(invalid("\\p{unlisted}"))
+  assert_true(invalid("[\\P{}]"))
+  assert_true(invalid("\\p"))
+}
+
+///|
+test "UCP changes word, digit, space, POSIX and caseless byte behavior" {
+  assert_eq(find("\\w+", b"\xe9"), None)
+  assert_eq(find("(*UCP)\\b\\w+\\b", b"!\xe9ok "), Some((1, 4)))
+  assert_eq(find("(*UCP)[[:alpha:]]+\\s", b"\xdf\xa0"), Some((0, 2)))
+  assert_eq(find("(*UCP)\\xC9", b"\xe9", flags="i"), Some((0, 1)))
+  assert_eq(find("(*UCP)[[:upper:]]", b"\xc9"), Some((0, 1)))
+  assert_eq(find("(*UCP)[[:space:]]", b"\x85"), Some((0, 1)))
+  assert_eq(find("(*UCP)[[:xdigit:]]", b"\xb2"), None)
+  assert_eq(find("(*UCP)[[:punct:]]", b"!"), Some((0, 1)))
+}

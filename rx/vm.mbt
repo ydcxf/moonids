@@ -46,8 +46,8 @@ fn Machine::tick(self : Machine) -> Unit raise RegexError {
 }
 
 ///|
-fn is_word(b : Byte?) -> Bool {
-  b is Some(c) && word(c.to_int())
+fn is_word(b : Byte?, flags : Int32) -> Bool {
+  b is Some(c) && char_word(c.to_int(), flags)
 }
 
 ///|
@@ -71,10 +71,17 @@ fn Machine::anchor(
       ((flags & 32) == 0 && before_newline)
     'z' => at == n
     'Z' => at == n || before_newline
-    '<' => !is_word(self.data.get(at - 1)) && is_word(self.data.get(at))
-    '>' => is_word(self.data.get(at - 1)) && !is_word(self.data.get(at))
+    '<' =>
+      !is_word(self.data.get(at - 1), flags) &&
+      is_word(self.data.get(at), flags)
+    '>' =>
+      is_word(self.data.get(at - 1), flags) &&
+      !is_word(self.data.get(at), flags)
     _ =>
-      (is_word(self.data.get(at - 1)) != is_word(self.data.get(at))) ==
+      (
+        is_word(self.data.get(at - 1), flags) !=
+        is_word(self.data.get(at), flags)
+      ) ==
       (ch == 'b')
   }
 }
