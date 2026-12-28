@@ -103,3 +103,10 @@ test "the HTTP response Q flag shares file_data's relative cursor" {
   )
   assert_true(rejects("file.data; pcre:\"/x/U\";"))
 }
+
+///|
+test "POSIX digits in a Suricata catalog rule" {
+  let rule = "pcre:\"/^Book[[:digit:]]+$/\";"
+  assert_true(matches(rule, b"Book42"))
+  assert_false(matches(rule, b"BookXY"))
+}

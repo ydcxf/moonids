@@ -210,3 +210,29 @@ test "recursive calls to a named group share limits and restore the caller" {
   }
   assert_true(stopped)
 }
+
+///|
+test "POSIX classes respect unsigned bytes, mixed sets and inner negation" {
+  assert_eq(find("^Book[[:digit:]]+$", b"Book42"), Some((0, 6)))
+  assert_eq(find("^Book[[:digit:]]+$", b"Book4B"), None)
+  assert_eq(find("[[:^digit:][:blank:]]+", b"01 \t!2"), Some((2, 5)))
+  assert_eq(find("^[^[:^xdigit:]]+$", b"04bEF"), Some((0, 5)))
+  assert_eq(find("[[:lower:]_-]+", b"Ab_c-", flags="i"), Some((0, 5)))
+  assert_eq(find("[[:^upper:]]+", b"aA4", flags="i"), Some((2, 3)))
+  assert_eq(find("[[:ascii:]]+", b"\xff\x00\x7f\x80"), Some((1, 3)))
+  assert_eq(find("[[:<:]]cat[[:>:]]", b"cats cat"), Some((5, 8)))
+  assert_eq(find("[[:word:]]+", b"!A_2"), Some((1, 4)))
+  assert_eq(find("[[:cntrl:]]+", b"x\x00\n\x7f"), Some((1, 4)))
+  assert_eq(find("[[:punct:]]+", b"A!#_$ "), Some((1, 5)))
+  assert_eq(find("[[:alnum:]]+", b"_7b!"), Some((1, 3)))
+  assert_eq(find("[[:print:]]+", b"\n 7!"), Some((1, 4)))
+  assert_eq(find("[[:graph:]]+", b" 7! "), Some((1, 3)))
+  assert_eq(find("[[:space:]]+", b"a \t\n\x0b\r"), Some((1, 6)))
+  assert_eq(find("[[:alpha:]]+", b"2Zz"), Some((1, 3)))
+  assert_eq(find("[[:blank:]]+", b"\n\t "), Some((1, 3)))
+  assert_eq(find("[[:upper:]]+", b"abcABC"), Some((3, 6)))
+  assert_true(invalid("[[:not_a_class:]]"))
+  assert_true(invalid("[[:digit:]-z]"))
+  assert_true(invalid("[:alpha:]"))
+  assert_true(invalid("[[.collating.]]"))
+}

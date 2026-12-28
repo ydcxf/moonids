@@ -71,6 +71,8 @@ fn Machine::anchor(
       ((flags & 32) == 0 && before_newline)
     'z' => at == n
     'Z' => at == n || before_newline
+    '<' => !is_word(self.data.get(at - 1)) && is_word(self.data.get(at))
+    '>' => is_word(self.data.get(at - 1)) && !is_word(self.data.get(at))
     _ =>
       (is_word(self.data.get(at - 1)) != is_word(self.data.get(at))) ==
       (ch == 'b')

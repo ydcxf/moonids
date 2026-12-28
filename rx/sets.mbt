@@ -2,6 +2,7 @@
 priv enum Part {
   Interval(Int32, Int32)
   Special(Char)
+  Posix(PosixClass, Bool)
 }
 
 ///|
@@ -29,6 +30,7 @@ fn fold(b : Int32) -> Int32 {
 fn Part::accept(self : Part, b : Int32) -> Bool {
   match self {
     Interval(lo, hi) => b >= lo && b <= hi
+    Posix(kind, neg) => kind.accept(b) != neg
     Special(ch) => {
       let lower = fold(ch.to_int())
       let yes = match lower {
@@ -131,8 +133,8 @@ fn Parser::class_item(self : Parser) -> Part raise RegexError {
   let c = self.take()
   if c == '\\' {
     self.escaped_part(self.take())
-  } else if c == '[' && self.peek() == Some(':') {
-    raise Unsupported(self.pos, "POSIX class")
+  } else if c == '[' && self.posix() is Some((name, neg)) {
+    self.named_class(name, neg)
   } else {
     Interval(c.to_int(), c.to_int())
   }
@@ -140,6 +142,17 @@ fn Parser::class_item(self : Parser) -> Part raise RegexError {
 
 ///|
 fn Parser::char_set(self : Parser) -> Expr raise RegexError {
+  if self.posix() is Some(_) {
+    raise Syntax(self.pos, "POSIX class requires an enclosing bracket pair")
+  }
+  let begin = self.pos
+  if self.eat('[') &&
+    self.posix() is Some((name, false)) &&
+    (name == "<" || name == ">") &&
+    self.eat(']') {
+    return Anchor(if name == "<" { '<' } else { '>' }, self.flags)
+  }
+  self.pos = begin
   let parts = []
   let neg = self.eat('^')
   while self.peek() is Some(c) {
