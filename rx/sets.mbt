@@ -94,7 +94,12 @@ fn Parser::escaped_part(self : Parser, c : Char) -> Part raise RegexError {
         }
         value
       } else {
-        self.hex() * 16 + self.hex()
+        let first = self.hex()
+        if self.peek() is Some('0'..<='9' | 'A'..<='F' | 'a'..<='f') {
+          first * 16 + self.hex()
+        } else {
+          first
+        }
       }
     '0' => {
       let mut value = 0

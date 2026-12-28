@@ -131,6 +131,7 @@ def http_cases(c):
         'http.uri; content:"/read"; depth:5; endswith;',
         'http.uri; content:"read"; distance:1; within:4;',
         r'http.uri; pcre:"/^[/]read/R";',
+        'http.host; bsize:10; dotprefix; content:".books.test"; startswith;',
     ]
     # Several flows trigger two different signatures, in request/response order.
     c.rule(3100999, "http any 80 -> any any",
@@ -232,6 +233,12 @@ def transport_cases(c):
         ('content:"a"; pcre:"/b(?=c)/";', lambda y, i: bytes([i]) + (b"abc" if y else b"abd")),
         ('byte_test:0,=,12,0,string,dec;', lambda y, i: (b"12." if y else b"11.") + bytes([i])),
         ('content:"key"; content:"end"; endswith;', lambda y, i: b"key" + bytes([i]) + (b"end" if y else b"end!")),
+        ('content:"A"; pcre:"/B/"; nocase; fast_pattern;', lambda y, i: (b"aB" if y else b"ab") + bytes([i])),
+        ('pcre:"/A/A"; content:"B"; within:1;', lambda y, i: (b"AAB" if y else b"ACAB") + bytes([i])),
+        ('content:"a"; pcre:"/B/"; distance:2;', lambda y, i: (b"--aB" if y else b"a--B") + bytes([i])),
+        (r'pcre:"/\x2G/";', lambda y, i: (b"\x02G" if y else b"2G") + bytes([i])),
+        ('byte_extract:1,0,book.size; byte_test:1,=,book.size,1;',
+         lambda y, i: bytes([i, i if y else i+1])),
     ]
     for index, (check, build) in enumerate(checks):
         port = 9000 + index

@@ -72,3 +72,22 @@ test "limit exhaustion of a negated regex is not a successful condition" {
 test "pattern capture supports escaped delimiters and inline punctuation" {
   assert_true(matches("pcre:\"/^a\\/b;c$/\";", b"a/b;c"))
 }
+
+///|
+test "modifiers after PCRE still refer to the preceding literal" {
+  let check = "content:\"A\"; pcre:\"/B/\"; nocase; fast_pattern;"
+  assert_true(matches(check, b"aB"))
+  assert_false(matches(check, b"ab"))
+  let check = "content:\"a\"; pcre:\"/B/\"; distance:2;"
+  assert_true(matches(check, b"--aB"))
+  assert_false(matches(check, b"a--B"))
+  assert_true(rejects("content:\"a\"; http.uri; pcre:\"/a/\"; nocase;"))
+}
+
+///|
+test "PCRE A anchors at a retry offset and caret anchors at buffer start" {
+  let check = "pcre:\"/A/A\"; content:\"B\"; within:1;"
+  assert_true(matches(check, b"AAB"))
+  assert_false(matches(check, b"ACAB"))
+  assert_false(matches("pcre:\"/^A/\"; content:\"B\"; within:1;", b"AAB"))
+}

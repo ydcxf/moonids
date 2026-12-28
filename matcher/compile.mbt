@@ -297,12 +297,15 @@ pub fn compile_rule(
     }
     if @packet.is_transform(keyword.name) {
       require_flag(keyword)
-      if plan.pending is None || plan.active.split("|").count() > 16 {
+      if plan.active == "payload" || plan.active.split("|").count() > 16 {
         raise @rules.Invalid(
           keyword.location,
           "transform requires a buffer selection with at most 16 transforms",
         )
       }
+      // Later transforms select a new view. Keep earlier checks on the
+      // unmodified instance and require a consumer for the new buffer.
+      plan.pending = Some(keyword.location)
       plan.active = plan.active + "|" + keyword.name
       continue
     }

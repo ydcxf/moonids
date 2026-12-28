@@ -84,3 +84,30 @@ test "transforms require a selector before the first condition" {
     assert_true(rejects(opt))
   }
 }
+
+///|
+test "a later transform starts a new view without changing earlier checks" {
+  let data = b"GET / HTTP/1.1\r\nHost: books.test\r\n\r\n"
+  assert_true(
+    matches(
+      "http.host; bsize:10; dotprefix; content:\".books.test\"; startswith;", data,
+    ),
+  )
+  assert_false(
+    matches(
+      "http.host; bsize:11; dotprefix; content:\".books.test\"; startswith;", data,
+    ),
+  )
+  assert_true(
+    matches(
+      "http.host; content:\"books\"; startswith; dotprefix; content:\".books\"; startswith;",
+      data,
+    ),
+  )
+  assert_false(
+    matches(
+      "http.host; content:\".books\"; startswith; dotprefix; content:\".books\"; startswith;",
+      data,
+    ),
+  )
+}

@@ -145,8 +145,8 @@ fn Builder::add(self : Builder, op : Operation) -> Unit {
 }
 
 ///|
-/// Size and availability predicates do not consume input or create a new
-/// literal. Never search backwards through a sticky buffer boundary.
+/// Content modifiers may follow PCRE, size and availability checks. Never
+/// search backwards through a sticky buffer boundary.
 fn Builder::last_literal(self : Builder) -> Clause? {
   for i = self.clauses.length() - 1; i >= 0; i = i - 1 {
     let c = self.clauses[i]
@@ -158,6 +158,7 @@ fn Builder::last_literal(self : Builder) -> Clause? {
     }
     match c.op {
       Size(_) => ()
+      Regular(_) if c.name == self.active => ()
       BytesOp(b) if b.kind is Present(_) => ()
       _ => return None
     }

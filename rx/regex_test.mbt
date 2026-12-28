@@ -171,3 +171,11 @@ test "depth guard prevents infinite recursion" {
   }
   assert_true(stopped)
 }
+
+///|
+test "unbraced hexadecimal escapes consume one or two digits" {
+  assert_eq(find("\\x2G", b"\x02G"), Some((0, 2)))
+  assert_eq(find("[\\xA]", b"\n"), Some((0, 1)))
+  assert_eq(find("\\x4A0", b"J0"), Some((0, 2)))
+  assert_true(invalid("\\x"))
+}
