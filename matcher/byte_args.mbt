@@ -10,7 +10,8 @@ fn identifier(name : String) -> Bool {
     return false
   }
   for i, c in name {
-    if c is ('a'..<='z' | 'A'..<='Z' | '_') || (i > 0 && c is ('0'..<='9')) {
+    if c is ('a'..<='z' | 'A'..<='Z' | '_') ||
+      (i > 0 && c is ('0'..<='9' | '.')) {
       continue
     }
     return false

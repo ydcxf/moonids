@@ -49,7 +49,14 @@ pub fn decode_quoted(token : Token) -> String raise ParseError {
           "unexpected text after quoted string",
         )
       '\\' => {
-        text.write_char(escaped_char(token, chars, i))
+        // msg uses a quoting backslash. Content has a separate, stricter grammar.
+        guard chars.get(i + 1) is Some(ch) else {
+          raise Invalid(
+            position(token, i),
+            "trailing backslash in quoted string",
+          )
+        }
+        text.write_char(ch)
         i += 2
       }
       ch => {

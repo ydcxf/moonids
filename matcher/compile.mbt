@@ -379,6 +379,11 @@ pub fn compile_rule(
       | "endswith"
       | "rawbytes" => plan.modify(keyword)
       name => {
+        if name == "target" &&
+          target is Some(first) &&
+          required_value(keyword).text == first {
+          continue
+        }
         if singletons.contains(name) {
           raise @rules.Invalid(keyword.location, "duplicate keyword '\{name}'")
         }

@@ -230,3 +230,11 @@ test "byte_test width zero consumes textual digits up to the first separator" {
   assert_false(matches("byte_test:0,=,12,0,string,dec;", b"items"))
   assert_true(rejects("byte_test:0,=,0,0;"))
 }
+
+///|
+test "dotted byte extraction names can feed later comparisons" {
+  let check = "byte_extract:1,0,book.record_size; byte_test:1,=,book.record_size,1;"
+  assert_true(matches(check, b"\x03\x03"))
+  assert_false(matches(check, b"\x03\x04"))
+  assert_true(rejects("byte_extract:1,0,.bad;"))
+}
