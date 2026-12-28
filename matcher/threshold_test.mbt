@@ -124,3 +124,26 @@ test "invalid threshold combinations rejected" {
     assert_true(rejects(opt))
   }
 }
+
+///|
+test "standalone evaluation observes the same first event as a new engine" {
+  let p = packet(b"demo")
+  let src = @rules.parse_ip({
+    text: p.src_ip,
+    location: { line: 1, column: 1, },
+  })
+  let dst = @rules.parse_ip({
+    text: p.dest_ip,
+    location: { line: 1, column: 1, },
+  })
+  for
+    body in [
+      "flow:to_server;", "flow:to_client;", "flow:established;", "threshold:type limit,track by_src,count 1,seconds 5;",
+      "threshold:type both,track by_rule,count 2,seconds 5;", "detection_filter:track by_dst,count 2,seconds 1;",
+    ] {
+    let rule = test_rule(body)
+    let alerts = @matcher.Engine::from_rules([rule]).inspect(p)
+    let got = rule.inspect_packet(p, "tcp", src, dst)
+    assert_eq(got is Some(_), !alerts.is_empty())
+  }
+}

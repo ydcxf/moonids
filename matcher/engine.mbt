@@ -99,6 +99,28 @@ fn Engine::scan(
 ) -> Array[Finding] raise @rules.ParseError {
   self.limited.clear()
   let packet = event.packet
+  let src = packet_ip(packet.src_ip, 1)
+  let dest = packet_ip(packet.dest_ip, 2)
+  let protocol = match packet.protocol {
+    Tcp => "tcp"
+    Udp => "udp"
+    Icmp => "icmp"
+    Icmpv6 => "icmpv6"
+  }
+  self.scan_resolved(event, protocol, src, dest, target, lines)
+}
+
+///|
+fn Engine::scan_resolved(
+  self : Engine,
+  event : @packet.Event,
+  protocol : String,
+  src : @rules.Ip,
+  dest : @rules.Ip,
+  target : Int32?,
+  lines : Array[String]?,
+) -> Array[Finding] raise @rules.ParseError {
+  let packet = event.packet
   let time = if self.timed {
     guard seconds_utc(packet.timestamp) is Some(t) else {
       raise @rules.Invalid(
@@ -110,8 +132,6 @@ fn Engine::scan(
   } else {
     0L
   }
-  let src = packet_ip(packet.src_ip, 1)
-  let dest = packet_ip(packet.dest_ip, 2)
   for port in [packet.src_port, packet.dest_port] {
     if port is Some(value) && (value < 0 || value > 65535) {
       raise @rules.Invalid(
@@ -119,12 +139,6 @@ fn Engine::scan(
         "packet port must be within 0..65535",
       )
     }
-  }
-  let protocol = match packet.protocol {
-    Tcp => "tcp"
-    Udp => "udp"
-    Icmp => "icmp"
-    Icmpv6 => "icmpv6"
   }
   let (event, bits) = if self.stateful {
     self.observe(event, src, dest)

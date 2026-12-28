@@ -293,6 +293,8 @@ fn CompiledRule::inspect_one(
 }
 
 ///|
+/// Evaluate one isolated packet using caller-resolved addresses. For a series
+/// of events retain an Engine to preserve flow bits and threshold windows.
 pub fn CompiledRule::inspect_packet(
   self : CompiledRule,
   packet : @packet.Packet,
@@ -302,6 +304,20 @@ pub fn CompiledRule::inspect_packet(
 ) -> @packet.Alert? {
   if self.flow.silent || self.action == "pass" {
     return None
+  }
+  if self.flow.uses_state() || self.threshold is Some(_) {
+    let single = Engine::from_rules([self])
+    let result = single.scan_resolved(
+      packet.decode(),
+      protocol,
+      src_ip,
+      dest_ip,
+      None,
+      None,
+    ) catch {
+      _ => return None
+    }
+    return result.get(0).map(f => f.alert)
   }
   let views = [
     for group in self.programs if group.name.contains("|") => group.name
