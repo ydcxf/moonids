@@ -90,6 +90,20 @@ fn ascii_lower(data : BytesView) -> Bytes {
 ///|
 pub fn Event::values(self : Event, name : String) -> Array[Bytes] {
   let result = []
+  if !self.buffers.contains(name) &&
+    name.split_once("|") is Some((base, transforms)) {
+    let values = self.values(base.to_owned())
+    for op in transforms.split("|") {
+      let key = op.to_owned()
+      if !is_transform(key) {
+        return []
+      }
+      for i, bytes in values {
+        values[i] = transform(bytes, key)
+      }
+    }
+    return values
+  }
   if self.buffer(name) is Some(b) {
     result.push(b)
   }

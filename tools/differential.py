@@ -176,17 +176,23 @@ def dns_cases(c):
         'content:"GreEn"; nocase;',
         'bsize:14;',
         r'pcre:"/^d3\.[a-z]+[0-9]+\.test$/";',
+        'content:".lake.test"; endswith;',
+        'content:"green";',
     ]
     for index, check in enumerate(checks):
         sid = 3200000 + index
+        transform = {4: "dotprefix;", 5: "to_lowercase;"}.get(index, "")
+        anchor = (".d" if index == 4 else "d") + str(index) + "."
         c.rule(sid, "dns any any -> any 53",
-               f'dns.query; content:"d{index}."; startswith; {check}')
+               f'dns.query; {transform} content:"{anchor}"; startswith; {check}')
         for i in range(12):
             yes = i % 2 == 0
             middle = [f"{i}.books" if yes else f"{i}.notes",
                       f"green{i}" if yes else f"blue{i}",
                       f"item{i:02d}" if yes else f"items{i:02d}",
-                      f"a{i}" if yes else f"a{i}b"][index]
+                      f"a{i}" if yes else f"a{i}b",
+                      f"{i}.lake" if yes else f"{i}.pond",
+                      f"GREEN{i}" if yes else f"BLUE{i}"][index]
             c.add(f"dns-{index}-{i}", 53, dns(f"d{index}.{middle}.test".encode(), 20 + i),
                   [sid] if yes else [], udp=True)
 

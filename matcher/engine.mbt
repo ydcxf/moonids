@@ -2,6 +2,7 @@
 struct Engine {
   rules : Array[CompiledRule]
   indexes : Map[String, @prefilter.Index]
+  derived : Array[String]
   fallback : Array[Int32]
   flows : Map[String, Connection]
   stateful : Bool
@@ -20,7 +21,13 @@ pub fn Engine::from_rules(
 ) -> Engine {
   let patterns : Map[String, Array[@prefilter.Pattern]] = Map([])
   let fallback = []
+  let views : Map[String, Unit] = Map([])
   for i, rule in rules {
+    for group in rule.programs {
+      if group.name.contains("|") {
+        views[group.name] = ()
+      }
+    }
     match rule.anchor(i) {
       Some((name, pattern)) =>
         if patterns.get(name) is Some(entries) {
@@ -38,6 +45,7 @@ pub fn Engine::from_rules(
   {
     rules: rules.to_owned(),
     indexes,
+    derived: views.keys().collect(),
     fallback,
     flows: Map([]),
     stateful: rules.any(r => r.flow.uses_state()),
@@ -108,6 +116,7 @@ fn Engine::scan(
   } else {
     (event, Map([]))
   }
+  let event = project(event, self.derived)
   let candidates = self.fallback.copy()
   for name, index in self.indexes {
     if event.buffer(name) is Some(data) {
@@ -183,4 +192,25 @@ fn Engine::scan(
     }
   }
   alerts
+}
+
+///|
+/// Compute each transformed buffer once for all indexes and matching rules.
+/// The caller may reuse the same event with a different engine.
+fn project(event : @packet.Event, names : Array[String]) -> @packet.Event {
+  if names.is_empty() {
+    return event
+  }
+  let buffers = event.buffers.copy()
+  let alternatives = event.alternatives.copy()
+  for name in names {
+    let list = event.values(name)
+    if list.get(0) is Some(primary) {
+      buffers[name] = primary
+      if list.length() > 1 {
+        alternatives[name] = list[1:].to_owned()
+      }
+    }
+  }
+  { ..event, buffers, alternatives, }
 }

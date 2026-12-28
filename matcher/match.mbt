@@ -297,9 +297,12 @@ pub fn CompiledRule::inspect_packet(
   if self.flow.silent || self.action == "pass" {
     return None
   }
+  let views = [
+    for group in self.programs if group.name.contains("|") => group.name
+  ]
   self
   .inspect_one(
-    packet.decode(),
+    project(packet.decode(), views),
     protocol,
     src_ip,
     dest_ip,

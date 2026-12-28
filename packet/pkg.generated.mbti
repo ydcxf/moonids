@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn is_transform(String) -> Bool
+
 pub fn read_pcap(Bytes) -> Capture raise CaptureError
 
 // Errors

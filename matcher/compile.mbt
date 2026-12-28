@@ -95,6 +95,7 @@ fn read_window(
 pub fn is_supported_keyword(name : String) -> Bool {
   name is ("flow" | "flowbits" | "target" | "noalert") ||
   name == "pcre" ||
+  @packet.is_transform(name) ||
   byte_keyword(name) ||
   is_field(name) ||
   name == "bsize" ||
@@ -278,6 +279,17 @@ pub fn compile_rule(
         keyword.location,
         "unsupported keyword '\{keyword.name}'",
       )
+    }
+    if @packet.is_transform(keyword.name) {
+      require_flag(keyword)
+      if plan.pending is None || plan.active.split("|").count() > 16 {
+        raise @rules.Invalid(
+          keyword.location,
+          "transform requires a buffer selection with at most 16 transforms",
+        )
+      }
+      plan.active = plan.active + "|" + keyword.name
+      continue
     }
     if sticky_buffer(keyword.name) is Some(buffer) {
       require_flag(keyword)
