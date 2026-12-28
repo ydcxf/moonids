@@ -8,27 +8,39 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install MoonBit
         run: |
-          curl --fail --silent --show-error --location https://cli.moonbitlang.com/install/unix.sh --output "$RUNNER_TEMP/moon-install.sh"
+          curl --fail --silent --show-error --location --retry 3 https://cli.moonbitlang.com/install/unix.sh --output "$RUNNER_TEMP/moon-install.sh"
           bash "$RUNNER_TEMP/moon-install.sh"
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
-      - run: moon version --all
+      - name: Require moonc 1.0.0-rc3 or newer
+        run: |
+          moon version --all
+          version=$(moonc -v 2>&1 | sed -nE 's/^v?([0-9]+\.[0-9]+\.[0-9]+)(-rc([0-9]+))?(\+.*| .*)?$/\1~\3/p')
+          test -n "$version"
+          dpkg --compare-versions "$version" ge "1.0.0~3" || test "$version" = '1.0.0~'
       - run: moon update
       - run: moon check --deny-warn
       - run: moon test --deny-warn
+      - run: moon test --deny-warn --target native
       - run: moon fmt --check
-      - name: Check public interfaces
+      - name: Check public interfaces and documentation
         run: |
           moon info
-          test -z "$(git status --porcelain -- '**/pkg.generated.mbti' pkg.generated.mbti)"
-      - run: moon build --target wasm
+          git diff --exit-code -- ':(glob)**/pkg.generated.mbti'
+          test -z "$(git ls-files --others --exclude-standard -- ':(glob)**/pkg.generated.mbti')"
+          cmp README.mbt.md README.md
+      - run: moon build --target wasm --release
+      - run: moon build --target native --release
       - name: Run the documented CLI examples
         run: |
           moon run cmd/main -- check examples/demo.rules --vars examples/vars.json
           moon run cmd/main -- run examples/demo.rules examples/packets.json --vars examples/vars.json --summary
-          moon run cmd/main
+          moon run cmd/main > "$RUNNER_TEMP/demo.jsonl"
+          jq -se 'map(.alert.signature_id) == [1000001,1000002]' "$RUNNER_TEMP/demo.jsonl"
