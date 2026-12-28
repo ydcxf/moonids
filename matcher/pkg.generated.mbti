@@ -2,6 +2,7 @@
 package "ydcxf/moonids/matcher"
 
 import {
+  "moonbitlang/core/debug",
   "ydcxf/moonids/packet",
   "ydcxf/moonids/prefilter",
   "ydcxf/moonids/rules",
@@ -31,7 +32,15 @@ pub fn CompiledRule::inspect_packet(Self, @packet.Packet, String, @rules.Ip, @ru
 type Engine
 pub fn Engine::from_rules(ArrayView[CompiledRule]) -> Self
 pub fn Engine::inspect(Self, @packet.Packet) -> Array[@packet.Alert] raise @rules.ParseError
+pub fn Engine::inspect_event(Self, @packet.Event) -> Array[Finding] raise @rules.ParseError
 pub fn Engine::rule_count(Self) -> Int32
+
+#derive(@debug.Debug)
+pub(all) struct Finding {
+  alert : @packet.Alert
+  action : String
+  buffers : Array[String]
+}
 
 // Type aliases
 

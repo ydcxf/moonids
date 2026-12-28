@@ -16,6 +16,10 @@ pub fn parse(String) -> ParseReport
 
 pub fn parse_ip(Token) -> Ip raise ParseError
 
+pub fn supports_action(String) -> Bool
+
+pub fn supports_protocol(String) -> Bool
+
 // Errors
 #derive(@debug.Debug)
 pub(all) suberror ParseError {
@@ -25,6 +29,7 @@ pub(all) suberror ParseError {
 // Types and methods
 type CompiledHeader
 pub fn CompiledHeader::matches(Self, String, Ip, Int32?, Ip, Int32?) -> Bool
+pub fn CompiledHeader::rejection(Self, String, String?, Ip, Int32?, Ip, Int32?) -> String?
 
 #derive(@debug.Debug)
 pub(all) struct Diagnostic {

@@ -34,6 +34,8 @@ pub using @matcher {type Engine}
 
 pub using @packet {type Event}
 
+pub using @matcher {type Finding}
+
 pub using @lint {type Issue}
 
 pub using @lint {type Level}

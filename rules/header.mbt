@@ -13,14 +13,14 @@ pub fn compile_header(
   header : Header,
   vars : Variables,
 ) -> CompiledHeader raise ParseError {
-  if header.action.text != "alert" {
+  if !supports_action(header.action.text) {
     raise Invalid(
       header.action.location,
       "unsupported action '\{header.action.text}'",
     )
   }
   let protocol = header.protocol.text
-  if !(protocol is ("ip" | "tcp" | "udp" | "icmp" | "icmpv6")) {
+  if !supports_protocol(protocol) {
     raise Invalid(
       header.protocol.location,
       "unsupported protocol '\{protocol}'",
@@ -63,17 +63,52 @@ fn port_matches(selector : Selector[PortRange], port : Int32?) -> Bool {
 }
 
 ///|
-fn CompiledHeader::endpoints(
+pub fn supports_action(name : String) -> Bool {
+  name is ("alert" | "pass" | "drop" | "reject")
+}
+
+///|
+pub fn supports_protocol(name : String) -> Bool {
+  name is ("ip" | "tcp" | "udp" | "icmp" | "icmpv6" | "http" | "dns" | "tls")
+}
+
+///|
+/// Return the first failed header stage. Keep each port pair tied to the
+/// orientation in which the corresponding address pair matched.
+pub fn CompiledHeader::rejection(
   self : CompiledHeader,
+  protocol : String,
+  app : String?,
   src_ip : Ip,
   src_port : Int32?,
   dest_ip : Ip,
   dest_port : Int32?,
-) -> Bool {
-  self.src_ip.matches(network => network.contains(src_ip)) &&
-  self.dest_ip.matches(network => network.contains(dest_ip)) &&
-  port_matches(self.src_port, src_port) &&
-  port_matches(self.dest_port, dest_port)
+) -> String? {
+  if self.protocol != "ip" &&
+    self.protocol != protocol &&
+    app != Some(self.protocol) {
+    return Some("protocol")
+  }
+  let fwd = self.src_ip.matches(net => net.contains(src_ip)) &&
+    self.dest_ip.matches(net => net.contains(dest_ip))
+  if fwd &&
+    port_matches(self.src_port, src_port) &&
+    port_matches(self.dest_port, dest_port) {
+    return None
+  }
+  let back = self.direction == Both &&
+    self.src_ip.matches(net => net.contains(dest_ip)) &&
+    self.dest_ip.matches(net => net.contains(src_ip))
+  if back &&
+    port_matches(self.src_port, dest_port) &&
+    port_matches(self.dest_port, src_port) {
+    return None
+  }
+  if fwd || back {
+    Some("port")
+  } else {
+    Some("ip")
+  }
 }
 
 ///|
@@ -85,12 +120,5 @@ pub fn CompiledHeader::matches(
   dest_ip : Ip,
   dest_port : Int32?,
 ) -> Bool {
-  (self.protocol == "ip" || self.protocol == protocol) &&
-  (
-    self.endpoints(src_ip, src_port, dest_ip, dest_port) ||
-    (
-      self.direction == Both &&
-      self.endpoints(dest_ip, dest_port, src_ip, src_port)
-    )
-  )
+  self.rejection(protocol, None, src_ip, src_port, dest_ip, dest_port) is None
 }

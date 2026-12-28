@@ -12,6 +12,7 @@ priv struct Content {
 
 ///|
 struct CompiledRule {
+  action : String
   header : @rules.CompiledHeader
   alert : @packet.Alert
   contents : Array[Content]
@@ -113,12 +114,12 @@ pub fn unsupported_variant(keyword : @rules.Keyword) -> String? {
 
 ///|
 pub fn supports_action(name : String) -> Bool {
-  name == "alert"
+  @rules.supports_action(name)
 }
 
 ///|
 pub fn supports_protocol(name : String) -> Bool {
-  name is ("ip" | "tcp" | "udp" | "icmp" | "icmpv6")
+  @rules.supports_protocol(name)
 }
 
 ///|
@@ -287,6 +288,7 @@ pub fn compile_rule(
   }
   {
     header,
+    action: rule.header.action.text,
     contents,
     alert: { sid, gid, rev, msg, category, severity, matches: [], },
   }

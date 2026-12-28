@@ -41,6 +41,15 @@ pub fn Engine::inspect(
   self : Engine,
   packet : @packet.Packet,
 ) -> Array[@packet.Alert] raise @rules.ParseError {
+  self.inspect_event(packet.decode()).map(f => f.alert)
+}
+
+///|
+pub fn Engine::inspect_event(
+  self : Engine,
+  event : @packet.Event,
+) -> Array[Finding] raise @rules.ParseError {
+  let packet = event.packet
   let src = packet_ip(packet.src_ip, 1)
   let dest = packet_ip(packet.dest_ip, 2)
   for port in [packet.src_port, packet.dest_port] {
@@ -66,8 +75,10 @@ pub fn Engine::inspect(
   }
   let alerts = []
   for index in candidates {
-    if self.rules[index].inspect_packet(packet, protocol, src, dest)
-      is Some(alert) {
+    if self.rules[index].inspect_one(event, protocol, src, dest) is Some(alert) {
+      if alert.action == "pass" {
+        return []
+      }
       alerts.push(alert)
     }
   }

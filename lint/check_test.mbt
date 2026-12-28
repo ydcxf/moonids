@@ -108,7 +108,7 @@ test "negated content is reported as an unsupported variant" {
 
 ///|
 test "inventory counts shared and unsupported features separately" {
-  let source = "alert http $HOME_NET any -> any 80 (http.uri; content:\"/demo\"; sid:1;)\nalert tcp any any -> any any (content:!\"demo\"; sid:2;)\ninvalid rule"
+  let source = "alert ssh $HOME_NET any -> any 80 (http.uri; content:\"/demo\"; sid:1;)\nalert tcp any any -> any any (content:!\"demo\"; sid:2;)\ninvalid rule"
   let report = @lint.inventory(source)
   assert_eq(report.parsed_count, 2)
   assert_eq(report.syntax_errors.length(), 1)
@@ -116,6 +116,6 @@ test "inventory counts shared and unsupported features separately" {
   assert_eq(report.supported_keywords.get("content"), Some(1))
   assert_eq(report.unsupported_keywords.get("http.uri"), Some(1))
   assert_eq(report.unsupported_keywords.get("content:negated"), Some(1))
-  assert_eq(report.unsupported_protocols.get("http"), Some(1))
+  assert_eq(report.unsupported_protocols.get("ssh"), Some(1))
   assert_eq(report.rules_using_unsupported_features, 2)
 }

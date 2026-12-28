@@ -102,6 +102,43 @@ fn find_paths(rule : CompiledRule, payload : Bytes) -> Array[@packet.Span]? {
 }
 
 ///|
+/// Each match is local to the correspondingly indexed buffer. The action
+/// describes the rule only. Inspecting packets never modifies network traffic.
+#derive(Debug)
+pub(all) struct Finding {
+  alert : @packet.Alert
+  action : String
+  buffers : Array[String]
+}
+
+///|
+fn CompiledRule::inspect_one(
+  self : CompiledRule,
+  event : @packet.Event,
+  protocol : String,
+  src_ip : @rules.Ip,
+  dest_ip : @rules.Ip,
+) -> Finding? {
+  let packet = event.packet
+  if self.header.rejection(
+      protocol,
+      event.app_protocol,
+      src_ip,
+      packet.src_port,
+      dest_ip,
+      packet.dest_port,
+    )
+    is Some(_) {
+    return None
+  }
+  find_paths(self, packet.payload).map(matches => {
+    alert: { ..self.alert, matches, },
+    action: self.action,
+    buffers: Array::make(matches.length(), "payload"),
+  })
+}
+
+///|
 pub fn CompiledRule::inspect_packet(
   self : CompiledRule,
   packet : @packet.Packet,
@@ -109,14 +146,5 @@ pub fn CompiledRule::inspect_packet(
   src_ip : @rules.Ip,
   dest_ip : @rules.Ip,
 ) -> @packet.Alert? {
-  if !self.header.matches(
-      protocol,
-      src_ip,
-      packet.src_port,
-      dest_ip,
-      packet.dest_port,
-    ) {
-    return None
-  }
-  find_paths(self, packet.payload).map(matches => { ..self.alert, matches, })
+  self.inspect_one(packet.decode(), protocol, src_ip, dest_ip).map(f => f.alert)
 }

@@ -14,7 +14,7 @@ pub using @packet {
 pub using @rules {type Variables}
 
 ///|
-pub using @matcher {type Engine}
+pub using @matcher {type Engine, type Finding}
 
 ///|
 pub using @lint {type Issue, type Level}
