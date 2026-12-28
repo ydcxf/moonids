@@ -136,3 +136,29 @@ test "invalid PCRE remains fatal even when unsupported features can be skipped" 
   assert_false(r.can_run(skip_unsupported=true))
   assert_true(r.issues[0].level is Error)
 }
+
+///|
+test "coverage counts rules rather than keyword occurrences" {
+  let input =
+    #|alert tcp any any -> any any (content:"book"; sid:1;)
+    #|alert tcp any any -> any any (sid:1;)
+    #|alert tcp any any -> any any (sid:3; lua:"not-executed"; file.magic;)
+    #|alert tcp $MISSING any -> any any (sid:4;)
+    #|bad line
+  let c = @lint.coverage(input, @rules.Variables::empty())
+  assert_eq(c.inventory.parsed_count, 4)
+  assert_eq(c.inventory.syntax_errors.length(), 1)
+  assert_eq(c.compiled, 1)
+  assert_eq(c.inventory.rules_using_unsupported_features, 1)
+  assert_eq(c.rejected, 2)
+}
+
+///|
+test "coverage compiles standalone no-content rules despite warnings" {
+  let c = @lint.coverage(
+    "alert ip any any -> any any (sid:9;)",
+    @rules.Variables::empty(),
+  )
+  assert_eq(c.compiled, 1)
+  assert_eq(c.rejected, 0)
+}

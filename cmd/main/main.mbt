@@ -27,10 +27,23 @@ fn check(path : String, vars : String?, skip : Bool) -> Int32 raise {
 }
 
 ///|
-fn inventory(paths : ArrayView[String]) -> Int32 raise {
+fn inventory(
+  paths : ArrayView[String],
+  profile~ : String? = None,
+) -> Int32 raise {
+  let variables = read_vars(profile)
   let mut errors = 0
   for path in paths {
-    let stats = @lint.inventory(@fs.read_file_to_string(path))
+    let input = @fs.read_file_to_string(path)
+    let coverage = if profile is Some(_) {
+      Some(@lint.coverage(input, variables))
+    } else {
+      None
+    }
+    let stats = match coverage {
+      Some(c) => c.inventory
+      None => @lint.inventory(input)
+    }
     errors += stats.syntax_errors.length()
     for issue in stats.syntax_errors {
       eprintln(
@@ -48,6 +61,11 @@ fn inventory(paths : ArrayView[String]) -> Int32 raise {
       "unsupported_keywords": Json(stats.unsupported_keywords),
       "unsupported_actions": Json(stats.unsupported_actions),
       "unsupported_protocols": Json(stats.unsupported_protocols),
+    }
+    if coverage is Some(c) && json is Object(map) {
+      map["compiled_rules"] = Json(c.compiled)
+      map["rejected_rules"] = Json(c.rejected)
+      map["error_counts"] = Json(c.errors)
     }
     println(json.stringify())
   }
@@ -98,6 +116,9 @@ fn usage() -> Unit {
     "  moon run cmd/main -- check <rules> [--vars <json>] [--skip-unsupported]",
   )
   eprintln("  moon run cmd/main -- check --inventory <rules>...")
+  eprintln(
+    "  moon run cmd/main -- check --coverage --vars <profile.json> <rules>...",
+  )
   eprintln(
     "  moon run cmd/main -- run <rules> <packets.json|capture.pcap> [--vars <json>] [--skip-unsupported] [--summary]",
   )
@@ -151,6 +172,8 @@ fn execute(args : ArrayView[String]) -> Int32 raise {
       usage()
       0
     }
+    ["check", "--coverage", "--vars", profile, .. files] if !files.is_empty() =>
+      inventory(files, profile=Some(profile))
     ["check", "--inventory", .. files] if !files.is_empty() => inventory(files)
     ["check", file, .. rest] if !file.has_prefix("--") => {
       let flags = parse_flags(rest, false)

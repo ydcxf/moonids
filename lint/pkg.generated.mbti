@@ -10,11 +10,20 @@ import {
 // Values
 pub fn check(String, @rules.Variables) -> Report
 
+pub fn coverage(String, @rules.Variables) -> Coverage
+
 pub fn inventory(String) -> Inventory
 
 // Errors
 
 // Types and methods
+pub(all) struct Coverage {
+  inventory : Inventory
+  compiled : Int32
+  rejected : Int32
+  errors : Map[String, Int32]
+}
+
 pub(all) struct Inventory {
   parsed_count : Int32
   syntax_errors : Array[@rules.Diagnostic]

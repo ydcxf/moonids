@@ -81,7 +81,11 @@ fn check_support(rule : @rules.Rule, issues : Array[Issue]) -> Bool {
 ///|
 /// Check active rules for syntax, duplicate SIDs, supported features, and payload windows.
 pub fn check(source : String, vars : @rules.Variables) -> Report {
-  let parsed = @rules.parse(source)
+  check_parsed(@rules.parse(source), vars)
+}
+
+///|
+fn check_parsed(parsed : @rules.ParseReport, vars : @rules.Variables) -> Report {
   let issues : Array[Issue] = [
     for diagnostic in parsed.diagnostics => {
       {
@@ -151,7 +155,11 @@ fn count(table : Map[String, Int32], key : String) -> Unit {
 ///|
 /// Inspect syntax and keyword vocabulary without compiling rules or resolving variables.
 pub fn inventory(source : String) -> Inventory {
-  let parsed = @rules.parse(source)
+  vocabulary(@rules.parse(source))
+}
+
+///|
+fn vocabulary(parsed : @rules.ParseReport) -> Inventory {
   let supported_keywords : Map[String, Int32] = Map([])
   let unsupported_keywords : Map[String, Int32] = Map([])
   let unsupported_actions : Map[String, Int32] = Map([])
@@ -190,4 +198,33 @@ pub fn inventory(source : String) -> Inventory {
     unsupported_protocols,
     rules_using_unsupported_features: incompatible,
   }
+}
+
+///|
+pub(all) struct Coverage {
+  inventory : Inventory
+  compiled : Int32
+  rejected : Int32
+  errors : Map[String, Int32]
+}
+
+///|
+/// Parse once and compile with explicit variable bindings. Unsupported
+/// signatures count once even if they contain multiple unsupported keywords.
+/// Error counts are diagnostic occurrences, not an additional rule category.
+pub fn coverage(source : String, vars : @rules.Variables) -> Coverage {
+  let parsed = @rules.parse(source)
+  let inventory = vocabulary(parsed)
+  let report = check_parsed(parsed, vars)
+  let errors = Map([])
+  for issue in report.issues {
+    if issue.level is Error {
+      count(errors, issue.message)
+    }
+  }
+  let compiled = report.compiled.length()
+  let rejected = inventory.parsed_count -
+    inventory.rules_using_unsupported_features -
+    compiled
+  { inventory, compiled, rejected, errors, }
 }
