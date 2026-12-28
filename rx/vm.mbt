@@ -26,7 +26,7 @@ priv struct Frame {
 ///|
 priv struct Machine {
   data : BytesView
-  root : Expr
+  groups : Map[String, Expr]
   start : Int32
   depth_limit : Int32
   mut remaining : Int32
@@ -169,9 +169,14 @@ fn Machine::run(
               Evaluate(if captures[slot] is Some(_) { yes } else { no }),
               tail,
             )
-          Recurse => {
+          Call(name) => {
+            // Leave alternatives on the same work stack. Only the capture
+            // values and call depth are local to this subroutine.
             level += 1
-            todo = push(Evaluate(self.root), push(Restore(captures), tail))
+            todo = push(
+              Evaluate(self.groups[name]),
+              push(Restore(captures), tail),
+            )
           }
           Look(body, positive, behind) => {
             let result = if at >= behind {
@@ -273,7 +278,7 @@ pub fn Pattern::search_counted(
   guard from >= 0 && from <= data.length() else { return (None, 0) }
   let machine : Machine = {
     data,
-    root: self.root,
+    groups: self.groups,
     start: from,
     remaining: limit,
     depth_limit: depth_limit.min(128),

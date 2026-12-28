@@ -19,12 +19,13 @@ priv enum Expr {
   Look(Expr, Bool, Int32)
   Atomic(Expr)
   Conditional(Int32, Expr, Expr)
-  Recurse
+  Call(String)
 }
 
 ///|
 struct Pattern {
   root : Expr
+  groups : Map[String, Expr]
   slots : Int32
   anchored : Bool
 }
@@ -33,6 +34,8 @@ struct Pattern {
 priv struct Parser {
   chars : Array[Char]
   names : Map[String, Int32]
+  groups : Map[String, Expr]
+  calls : Map[String, Int32]
   mut slots : Int32
   mut pos : Int32
   mut flags : Int32
@@ -302,6 +305,8 @@ pub fn compile(
     ],
     pos: 0,
     names: Map([]),
+    groups: Map([]),
+    calls: Map([]),
     slots: 0,
     flags: 0,
   }
@@ -315,5 +320,12 @@ pub fn compile(
   if p.peek() is Some(_) {
     raise Syntax(p.pos, "unmatched parenthesis")
   }
-  { root, slots: p.slots, anchored: p.on('A'), }
+  // Resolve calls after parsing so forward references work without cyclic ASTs.
+  p.groups["0"] = root
+  for name, pos in p.calls {
+    if !p.groups.contains(name) {
+      raise Syntax(pos, "unknown subroutine '\{name}'")
+    }
+  }
+  { root, groups: p.groups, slots: p.slots, anchored: p.on('A'), }
 }

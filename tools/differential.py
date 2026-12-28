@@ -239,6 +239,8 @@ def transport_cases(c):
         (r'pcre:"/\x2G/";', lambda y, i: (b"\x02G" if y else b"2G") + bytes([i])),
         ('byte_extract:1,0,book.size; byte_test:1,=,book.size,1;',
          lambda y, i: bytes([i, i if y else i+1])),
+        (r'pcre:"/^(?<tag>[a-z])(?P>tag)(?P=tag)[0-9]+$/";',
+         lambda y, i: (b"aba" if y else b"abb") + str(i).encode()),
     ]
     for index, (check, build) in enumerate(checks):
         port = 9000 + index

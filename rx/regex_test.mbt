@@ -179,3 +179,34 @@ test "unbraced hexadecimal escapes consume one or two digits" {
   assert_eq(find("\\x4A0", b"J0"), Some((0, 2)))
   assert_true(invalid("\\x"))
 }
+
+///|
+test "a forward subroutine can backtrack into its second branch" {
+  assert_eq(find("^(?&token)X(?<token>a|ab)$", b"abXa"), Some((0, 4)))
+}
+
+///|
+test "subroutine calls rerun a group without replacing its capture" {
+  for sub in ["(?P>letter)", "(?&letter)", "(?1)"] {
+    let pattern = "^(?<letter>[a-z])" + sub + "(?P=letter)$"
+    assert_eq(find(pattern, b"aba"), Some((0, 3)))
+    assert_eq(find(pattern, b"abb"), None)
+  }
+}
+
+///|
+test "recursive calls to a named group share limits and restore the caller" {
+  let pattern = "^(?<list>\\((?:a|(?&list))*\\))$"
+  assert_eq(find(pattern, b"(a(a)a)"), Some((0, 7)))
+  assert_eq(find(pattern, b"(a(a)"), None)
+  assert_true(invalid("(?&unknown)"))
+  let p = @rx.compile("(?<loop>(?&loop))")
+  let stopped = try {
+    ignore(p.search(b"x", depth_limit=6))
+    false
+  } catch {
+    @rx.Limit => true
+    _ => false
+  }
+  assert_true(stopped)
+}

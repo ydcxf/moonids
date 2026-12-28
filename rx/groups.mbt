@@ -32,6 +32,12 @@ fn width(expr : Expr) -> Int32? {
 }
 
 ///|
+fn Parser::call(self : Parser, name : String) -> Expr {
+  self.calls[name] = self.pos
+  Call(name)
+}
+
+///|
 fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
   if depth > 64 {
     raise Unsupported(self.pos, "groups nested too deeply")
@@ -65,13 +71,23 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
         if self.eat('=') {
           return self.reference(self.lookup(self.until(')')))
         }
+        if self.eat('>') {
+          return self.call(self.until(')'))
+        }
         self.expect('<')
         name = Some(self.until('>'))
         capture = true
       }
       'R' | '0' => {
         self.expect(')')
-        return Recurse
+        return self.call("0")
+      }
+      '&' => return self.call(self.until(')'))
+      '1'..<='9' => {
+        self.pos -= 1
+        let index = self.number()
+        self.expect(')')
+        return self.call(index.to_string())
       }
       '(' => {
         let id = self.lookup(self.until(')'))
@@ -131,6 +147,10 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
     return Look(body, positive, n)
   }
   if capture {
+    self.groups[slot.to_string()] = body
+    if name is Some(key) {
+      self.groups[key] = body
+    }
     Capture(slot, body)
   } else if commit_group {
     Atomic(body)
