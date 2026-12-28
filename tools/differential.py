@@ -127,6 +127,10 @@ def http_cases(c):
         'content:"X-Color|3a 20|blue"; http_header;',
         'http.host.raw; content:"BOOKS.test:80";',
         r'http.host; pcre:"/^books[.]test$/i";',
+        'http.uri; content:"/read"; bsize:5; fast_pattern;',
+        'http.uri; content:"/read"; depth:5; endswith;',
+        'http.uri; content:"read"; distance:1; within:4;',
+        r'http.uri; pcre:"/^[/]read/R";',
     ]
     # Several flows trigger two different signatures, in request/response order.
     c.rule(3100999, "http any 80 -> any any",
@@ -146,6 +150,8 @@ def http_cases(c):
                 path = f"/index?id={i}x"
             # Keep port stripping and case normalization separately observable.
             # An additional version probe below tests their interaction.
+            if index in (12, 13, 14, 15):
+                path = "/read" if yes else ("/read2" if index in (12, 13) else "/xread")
             host = ("BOOKS.test" if i % 4 == 0 else "books.test:80") if yes else "x.test"
             if index in (10, 11) and yes:
                 host = "BOOKS.test:80"
@@ -204,6 +210,7 @@ def transport_cases(c):
          lambda y, i: bytes([i, i+2 if y else i+3])),
         ('ttl:64; flags:PA; content:"go";', lambda y, i: bytes([i]) + (b"go" if y else b"no")),
         ('content:"a"; pcre:"/b(?=c)/";', lambda y, i: bytes([i]) + (b"abc" if y else b"abd")),
+        ('byte_test:0,=,12,0,string,dec;', lambda y, i: (b"12." if y else b"11.") + bytes([i])),
         ('content:"key"; content:"end"; endswith;', lambda y, i: b"key" + bytes([i]) + (b"end" if y else b"end!")),
     ]
     for index, (check, build) in enumerate(checks):

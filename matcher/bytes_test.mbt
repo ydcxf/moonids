@@ -223,3 +223,10 @@ test "bad widths and incompatible byte options rejected" {
     assert_true(rejects(opt))
   }
 }
+
+///|
+test "byte_test width zero consumes textual digits up to the first separator" {
+  assert_true(matches("byte_test:0,=,12,0,string,dec;", b"12 items"))
+  assert_false(matches("byte_test:0,=,12,0,string,dec;", b"items"))
+  assert_true(rejects("byte_test:0,=,0,0;"))
+}

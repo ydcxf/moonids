@@ -121,8 +121,31 @@ fn Builder::select(
 ///|
 fn Builder::add(self : Builder, op : Operation) -> Unit {
   self.clauses.push({ name: self.active, fresh: self.pending is Some(_), op, })
-  self.modifiers.clear()
+  if op is Literal(_) {
+    self.modifiers.clear()
+  }
   self.pending = None
+}
+
+///|
+/// Size and availability predicates do not consume input or create a new
+/// literal. Never search backwards through a sticky buffer boundary.
+fn Builder::last_literal(self : Builder) -> Clause? {
+  for i = self.clauses.length() - 1; i >= 0; i = i - 1 {
+    let c = self.clauses[i]
+    if c.op is Literal(_) {
+      return Some(c)
+    }
+    if c.fresh {
+      return None
+    }
+    match c.op {
+      Size(_) => ()
+      BytesOp(b) if b.kind is Present(_) => ()
+      _ => return None
+    }
+  }
+  None
 }
 
 ///|
@@ -131,7 +154,7 @@ fn Builder::modify(
   key : @rules.Keyword,
 ) -> Unit raise @rules.ParseError {
   guard self.pending is None &&
-    self.clauses.last() is Some(clause) &&
+    self.last_literal() is Some(clause) &&
     clause.op is Literal(content) else {
     raise @rules.Invalid(key.location, "'\{key.name}' must follow content")
   }
@@ -174,7 +197,7 @@ fn Builder::finish(self : Builder) -> Array[Program] raise @rules.ParseError {
     match clause.op {
       BytesOp(b) => previous = b.validate(vars) || previous
       Regular(re) => {
-        if re.relative && !previous {
+        if re.relative && !previous && clause.name == "payload" {
           raise @rules.Invalid(
             re.location,
             "relative pcre requires a preceding match in this buffer",
@@ -184,7 +207,7 @@ fn Builder::finish(self : Builder) -> Array[Program] raise @rules.ParseError {
       }
       Size(_) => ()
       Literal(content) => {
-        content.validate(previous)
+        content.validate()
         for
           arg in [
             content.offset,

@@ -238,7 +238,9 @@ fn byte_spec(key : @rules.Keyword) -> ByteSpec raise @rules.ParseError {
   }
   if width is Number(n) && !(kind is Present(_)) {
     let max = if radix == 0 { 8L } else { 23L }
-    if n < 0 || n > max || (n == 0 && !(kind is Jump)) {
+    if n < 0 ||
+      n > max ||
+      (n == 0 && !(kind is Jump) && !(radix > 0 && kind is Compare(_, _, _))) {
       raise @rules.Invalid(loc, "byte width outside supported range")
     }
   }

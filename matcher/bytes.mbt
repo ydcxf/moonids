@@ -149,7 +149,14 @@ fn ByteSpec::apply(self : ByteSpec, data : Bytes, state : Position) -> Choice? {
     return None
   }
   let at = base + offset.to_int()
-  let width = state.value(self.width)
+  let requested = state.value(self.width)
+  let width = if requested == 0 &&
+    self.radix > 0 &&
+    self.kind is Compare(_, _, _) {
+    (data.length() - at).min(23).to_int64()
+  } else {
+    requested
+  }
   let max = if self.radix == 0 { 8L } else { 23L }
   if width < 0 ||
     width > max ||

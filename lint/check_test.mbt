@@ -51,8 +51,8 @@ test "repeated modifier is an error" {
 }
 
 ///|
-test "a first content cannot use distance" {
-  assert_false(examine("sid:3; content:\"Hi\"; distance:0;").can_run())
+test "distance on a first literal uses buffer start" {
+  assert_true(examine("sid:3; content:\"Hi\"; distance:0;").can_run())
 }
 
 ///|

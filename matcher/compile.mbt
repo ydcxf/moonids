@@ -207,28 +207,13 @@ fn Content::apply(
 }
 
 ///|
-fn Content::validate(
-  self : Content,
-  previous : Bool,
-) -> Unit raise @rules.ParseError {
+fn Content::validate(self : Content) -> Unit raise @rules.ParseError {
   let relative = self.distance is Some(_) || self.within is Some(_)
   if self.starts &&
     (relative || self.offset is Some(_) || self.depth is Some(_)) {
     raise @rules.Invalid(
       self.location,
       "startswith conflicts with a byte window",
-    )
-  }
-  if self.ends && (self.within is Some(_) || self.depth is Some(_)) {
-    raise @rules.Invalid(
-      self.location,
-      "endswith conflicts with a bounded window",
-    )
-  }
-  if relative && !previous {
-    raise @rules.Invalid(
-      self.location,
-      "relative content requires a preceding content",
     )
   }
   if relative && (self.offset is Some(_) || self.depth is Some(_)) {

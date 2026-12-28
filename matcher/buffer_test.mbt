@@ -139,12 +139,37 @@ test "malformed slices, empty and negated prefilters rejected" {
 }
 
 ///|
-test "relative content cannot bridge independent buffers" {
-  assert_true(
-    rejects(
-      "http.method; content:\"GET\"; http.uri; content:\"/\"; distance:0;",
+test "a new buffer starts relative content at zero" {
+  let parts = "http.method; content:\"POST\"; http.uri; content:\"/\"; distance:0; within:1;"
+  assert_true(matches(parts, request()))
+  assert_false(
+    matches(
+      "http.method; content:\"POST\"; http.uri; content:\"/\"; distance:1;",
+      request(),
     ),
   )
+}
+
+///|
+test "suffix must also fit inside depth" {
+  assert_true(matches("content:\"abc\"; depth:3; endswith;", b"abc"))
+  assert_false(matches("content:\"abc\"; depth:3; endswith;", b"abcd"))
+  assert_false(matches("content:\"abc\"; depth:3; endswith;", b"xabc"))
+}
+
+///|
+test "non-consuming predicates retain the most recent literal for modifiers" {
+  assert_true(
+    matches("http.uri; content:\"/demo\"; bsize:5; fast_pattern;", request()),
+  )
+  assert_true(matches("content:\"abc\"; isdataat:!1,relative; nocase;", b"ABC"))
+  assert_true(rejects("content:\"abc\"; nocase; bsize:3; nocase;"))
+  assert_true(rejects("content:\"abc\"; http.uri; bsize:5; fast_pattern;"))
+}
+
+///|
+test "HTTP pcre R can start at a fresh buffer" {
+  assert_true(matches("http.uri; pcre:\"/^\\/demo/R\";", request()))
 }
 
 ///|
