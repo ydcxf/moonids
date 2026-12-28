@@ -93,6 +93,7 @@ fn read_window(
 ///|
 pub fn is_supported_keyword(name : String) -> Bool {
   name is ("flow" | "flowbits") ||
+  name == "pcre" ||
   byte_keyword(name) ||
   is_field(name) ||
   name == "bsize" ||
@@ -122,6 +123,16 @@ pub fn is_supported_keyword(name : String) -> Bool {
 ///|
 pub fn unsupported_variant(keyword : @rules.Keyword) -> String? {
   if keyword.value is Some(v) {
+    if keyword.name == "pcre" {
+      ignore(regex_value(v)) catch {
+        @rx.Unsupported(_, why) => return Some("pcre:" + why)
+        _ => ()
+      }
+      return None
+    }
+    if keyword.name != "flow" && !byte_keyword(keyword.name) {
+      return None
+    }
     for part in v.text.split(",") {
       let word = part.trim()
       if keyword.name == "flow" && word is ("only_stream" | "only_frag") {
@@ -275,7 +286,7 @@ pub fn compile_rule(
   let mut severity = 3
   for keyword in rule.keywords {
     if !is_supported_keyword(keyword.name) ||
-      unsupported_variant(keyword) is Some(_) {
+      (keyword.name != "pcre" && unsupported_variant(keyword) is Some(_)) {
       raise @rules.Invalid(
         keyword.location,
         "unsupported keyword '\{keyword.name}'",
@@ -292,6 +303,7 @@ pub fn compile_rule(
     }
     match keyword.name {
       "sid" => ()
+      "pcre" => plan.regex(required_value(keyword))
       "flowbits" => flow.bit(required_value(keyword))
       name if byte_keyword(name) => plan.add(BytesOp(byte_spec(keyword)))
       "bsize" => {

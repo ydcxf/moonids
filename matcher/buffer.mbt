@@ -69,6 +69,7 @@ fn legacy_buffer(name : String) -> String? {
 ///|
 priv enum Operation {
   Literal(Content)
+  Regular(Regex)
   Size(Bound)
   BytesOp(ByteSpec)
 }
@@ -172,6 +173,15 @@ fn Builder::finish(self : Builder) -> Array[Program] raise @rules.ParseError {
     }
     match clause.op {
       BytesOp(b) => previous = b.validate(vars) || previous
+      Regular(re) => {
+        if re.relative && !previous {
+          raise @rules.Invalid(
+            re.location,
+            "relative pcre requires a preceding match in this buffer",
+          )
+        }
+        previous = previous || !re.negated
+      }
       Size(_) => ()
       Literal(content) => {
         content.validate(previous)

@@ -1,0 +1,120 @@
+///|
+priv struct Regex {
+  location : @rules.Location
+  pattern : @rx.Pattern
+  negated : Bool
+  relative : Bool
+  buffer : String?
+}
+
+///|
+fn regex_flag(c : Char) -> String? {
+  match c {
+    'U' => Some("http.uri")
+    'I' => Some("http.uri.raw")
+    'P' => Some("http.request_body")
+    'Q' => Some("http.response_body")
+    'H' => Some("http.header")
+    'D' => Some("http.header.raw")
+    'M' => Some("http.method")
+    'C' => Some("http.cookie")
+    'S' => Some("http.stat_code")
+    'Y' => Some("http.stat_msg")
+    'V' => Some("http.user_agent")
+    'W' => Some("http.host")
+    _ => None
+  }
+}
+
+///|
+fn regex_value(token : @rules.Token) -> Regex raise @rx.RegexError {
+  let text = token.text.trim()
+  let raw = if text.has_prefix("!") { text[1:].trim_start() } else { text }
+  guard raw.length() >= 4 && raw.has_prefix("\"") && raw.has_suffix("\"") else {
+    raise @rx.Syntax(0, "expected a quoted /expression/flags")
+  }
+  let inner = raw[1:raw.length() - 1]
+  let source = if inner.has_prefix("!") { inner[1:] } else { inner }
+  guard source.has_prefix("/") && source.rev_find("/") is Some(end) && end > 0 else {
+    raise @rx.Syntax(0, "missing / delimiters")
+  }
+  let flags = StringBuilder()
+  let mut buffer = None
+  let mut relative = false
+  for c in source[end + 1:] {
+    if regex_flag(c) is Some(name) {
+      if buffer is Some(_) {
+        raise @rx.Syntax(end, "conflicting PCRE buffer flags")
+      }
+      buffer = Some(name)
+    } else {
+      match c {
+        'R' => relative = true
+        'B' => ()
+        'i' | 's' | 'm' | 'x' | 'A' | 'E' | 'G' => flags.write_char(c)
+        _ => raise @rx.Unsupported(end, "modifier \{c}")
+      }
+    }
+  }
+  let pattern = @rx.compile(source[1:end].to_owned(), flags=flags.to_string())
+  {
+    location: token.location,
+    pattern,
+    negated: text.has_prefix("!") || inner.has_prefix("!"),
+    relative,
+    buffer,
+  }
+}
+
+///|
+fn Builder::regex(
+  self : Builder,
+  token : @rules.Token,
+) -> Unit raise @rules.ParseError {
+  let re = regex_value(token) catch {
+    @rx.Unsupported(i, why) | @rx.Syntax(i, why) =>
+      raise @rules.Invalid(token.location, "pcre byte \{i}: \{why}")
+    @rx.Limit => raise @rules.Invalid(token.location, "pcre compile limit")
+  }
+  self.add(Regular(re))
+  if re.buffer is Some(name) {
+    if self.active != "payload" && self.active != name {
+      raise @rules.Invalid(
+        token.location,
+        "PCRE buffer conflicts with sticky buffer",
+      )
+    }
+    self.clauses[self.clauses.length() - 1].name = name
+  }
+}
+
+///|
+fn Regex::search(
+  self : Regex,
+  data : Bytes,
+  state : Position,
+  from : Int32,
+) -> Choice? {
+  let base = if self.relative { state.cursor } else { 0 }
+  let result = self.pattern.search(data[base:], from=(from - base).max(0)) catch {
+    _ => return None
+  }
+  match result {
+    Some(_) if self.negated => None
+    Some((a, b)) =>
+      Some(
+        found(
+          state,
+          a + base,
+          b + base,
+          if a + base < data.length() {
+            Some(a + base + 1)
+          } else {
+            None
+          },
+        ),
+      )
+    None if self.negated => Some(advance(state))
+    None => None
+  }
+}

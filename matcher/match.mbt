@@ -130,6 +130,7 @@ fn Operation::apply(
   from : Int32,
 ) -> Choice? {
   match self {
+    Regular(re) => re.search(data, state, from)
     BytesOp(b) => b.apply(data, state)
     Size(condition) =>
       if condition.accept(data.length()) {

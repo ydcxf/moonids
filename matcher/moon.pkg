@@ -1,4 +1,5 @@
 import {
+  "ydcxf/moonids/rx",
   "moonbitlang/core/string",
   "ydcxf/moonids/packet",
   "ydcxf/moonids/prefilter",
