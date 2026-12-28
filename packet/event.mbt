@@ -5,6 +5,7 @@
 pub(all) struct Event {
   packet : Packet
   buffers : Map[String, Bytes]
+  alternatives : Map[String, Array[Bytes]]
   app_protocol : String?
   to_server : Bool?
   established : Bool?
@@ -28,7 +29,22 @@ pub fn Event::buffer(self : Event, name : String) -> Bytes? {
 ///|
 pub fn Packet::decode(self : Packet) -> Event {
   let buffers = Map([])
-  let (app_protocol, to_server) = if self.protocol == Tcp &&
+  let alternatives = Map([])
+  let (app_protocol, to_server) = if self.protocol is (Tcp | Udp) &&
+    (self.src_port == Some(53) || self.dest_port == Some(53)) {
+    match decode_dns(self.payload, self.protocol == Tcp) {
+      Some((request, names)) => {
+        if request && !names.is_empty() {
+          buffers["dns.query"] = names[0]
+          if names.length() > 1 {
+            alternatives["dns.query"] = names[1:].to_owned()
+          }
+        }
+        (Some("dns"), Some(request))
+      }
+      None => (None, None)
+    }
+  } else if self.protocol == Tcp &&
     self.payload.length() >= 12 &&
     self.payload[0] is (b'A'..<=b'Z') {
     match decode_http(self.payload, buffers) {
@@ -41,6 +57,7 @@ pub fn Packet::decode(self : Packet) -> Event {
   {
     packet: self,
     buffers,
+    alternatives,
     app_protocol,
     to_server,
     established: None,
@@ -63,4 +80,22 @@ fn ascii_lower(data : BytesView) -> Bytes {
       b
     }
   })
+}
+
+///|
+pub fn Event::values(self : Event, name : String) -> Array[Bytes] {
+  let result = []
+  if self.buffer(name) is Some(b) {
+    result.push(b)
+  }
+  if self.alternatives.get(name) is Some(others) {
+    result.append(others)
+  }
+  result
+}
+
+///|
+/// Big-endian network fields. Check the enclosing slice before each group.
+fn be16(bytes : BytesView, pos : Int32) -> Int32 {
+  bytes[pos].to_int() * 256 + bytes[pos + 1].to_int()
 }

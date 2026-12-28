@@ -25,6 +25,7 @@ pub(all) struct Alert {
 pub(all) struct Event {
   packet : Packet
   buffers : Map[String, Bytes]
+  alternatives : Map[String, Array[Bytes]]
   app_protocol : String?
   to_server : Bool?
   established : Bool?
@@ -36,6 +37,7 @@ pub(all) struct Event {
   icmp_seq : Int32?
 }
 pub fn Event::buffer(Self, String) -> Bytes?
+pub fn Event::values(Self, String) -> Array[Bytes]
 
 #derive(@debug.Debug)
 pub(all) struct Packet {
