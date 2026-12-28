@@ -62,3 +62,11 @@ jobs:
         run: |
           python3 tools/differential.py --target native
           python3 tools/differential.py --target wasm
+      - name: Measure release performance without a timing threshold
+        run: |
+          lscpu | grep -E 'Model name|Architecture'
+          echo 'Native release'
+          moon run cmd/bench --target native --release
+          echo 'Wasm release'
+          moon run cmd/bench --target wasm --release
+          wc -c _build/wasm/release/build/cmd/main/main.wasm
