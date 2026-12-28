@@ -8,7 +8,27 @@ MoonIDS 是用 MoonBit 写的离线 Suricata 规则检查与匹配库。给它�
 
 ## 安装和运行
 
-安装 [MoonBit 工具链](https://www.moonbitlang.com/download)，用 `moon version --all` 确认 `moonc` 至少为 `1.0.0-rc3`。当前可从源码运行，基础演示无需安装 Suricata 或 Python。
+安装 [MoonBit 工具链](https://www.moonbitlang.com/download)，用 `moon version --all` 确认 `moonc` 至少为 `1.0.0-rc3`。基础演示无需安装 Suricata 或 Python。
+
+### 在已有项目中使用库
+
+在包含 `moon.mod` 的目录运行以下命令，从 [Mooncakes](https://mooncakes.io/docs/ydcxf/moonids) 添加依赖。
+
+```sh
+moon add ydcxf/moonids
+```
+
+在调用方的 `moon.pkg` 中加入下面的导入项。如果文件中已有 `import` 块，把模块名加到其中即可。
+
+```text
+import {
+  "ydcxf/moonids",
+}
+```
+
+接下来就可以调用 `@moonids.load` 了。[独立项目示例](docs/local-module.md) 用一条 HTTP 规则匹配请求路径，运行后输出规则号 `7`。
+
+### 从源码运行命令行示例
 
 ```sh
 git clone https://github.com/ydcxf/moonids.git
@@ -80,7 +100,7 @@ moon run cmd/main -- run ../moonids-fixtures/cases.rules ../moonids-fixtures/all
 
 ## 在 MoonBit 里使用
 
-[本地模块接入步骤](docs/local-module.md) 演示如何用 `moon.work` 从另一个项目导入 `ydcxf/moonids`。下面的例子在 `moon test` 中实际运行。
+下面的测试会随 `moon test` 一起运行。它同时检查原始 URI、规范化后的 URI 和命中字节区间。
 
 ```mbt check
 ///|

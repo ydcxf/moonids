@@ -1,26 +1,17 @@
-# 在另一个 MoonBit 项目中使用本地源码
+# 在另一个 MoonBit 项目里调用 MoonIDS
 
-这里用 [MoonBit 工作区](https://docs.moonbitlang.com/en/latest/toolchain/moon/workspace.html) 把调用方和 MoonIDS 一起构建。`ydcxf/moonids@0.1.0` 对应源码树里 `moon.mod` 的模块名和版本，解析到工作区成员。整个过程无需发布或登录包仓库。
+这个例子用一条规则检查请求 `GET /%62ooks`。引擎把路径规范化为 `/books`，程序打印命中的规则号 `7`。
 
-在一个新的空目录里运行下面两条命令。如果本地已有这份仓库，可以在它的上级目录直接创建同级的 `sample` 目录。
+## 准备示例
 
-```sh
-git clone https://github.com/ydcxf/moonids.git moonids
-mkdir sample
-```
-
-将这三个文件保存在 `sample` 中。
+新建一个空的 `sample` 目录，按下面的内容保存三个文件。已有项目可以直接运行 `moon add ydcxf/moonids`，再把下面的导入项合并到调用方的 `moon.pkg`。
 
 ### `sample/moon.mod`
 
 ```text
-name = "local/sample"
+name = "sample/consumer"
 
 version = "0.1.0"
-
-import {
-  "ydcxf/moonids@0.1.0",
-}
 ```
 
 ### `sample/moon.pkg`
@@ -59,15 +50,36 @@ fn main {
 }
 ```
 
-## 运行
+## 从 Mooncakes 安装并运行
 
-回到同时包含 `sample` 和 `moonids` 的目录。
+在 `sample` 目录中运行以下命令。
 
 ```sh
+moon add ydcxf/moonids
+moon check --deny-warn
+moon run .
+```
+
+`moon add` 自动把版本依赖写入 `moon.mod`。最后一条命令输出 `7`。还可以用 `moon run . --target wasm --release` 验证 Wasm 目标。
+
+## 用本地源码调试
+
+如果要在修改 MoonIDS 的同时调试调用方，可以用 [MoonBit 工作区](https://docs.moonbitlang.com/en/latest/toolchain/moon/workspace.html) 把两个项目放在一起构建。若跳过了上面的 `moon add`，请在 `sample/moon.mod` 末尾添加依赖。
+
+```text
+import {
+  "ydcxf/moonids@0.1.0",
+}
+```
+
+回到 `sample` 的上级目录。如果同级已有 `moonids` 源码目录，跳过第一条命令。若已有 `moon.work`，将第二条命令换成 `moon work use moonids sample`。
+
+```sh
+git clone https://github.com/ydcxf/moonids.git moonids
 moon work init moonids sample
 moon update
 moon check --deny-warn
 moon run sample
 ```
 
-示例应输出一行 `7`。若已有 `moon.work`，用 `moon work use moonids sample` 把模块加入已有工作区即可。移植到自己的包时，将这里的 `import` 项合入现有 `moon.mod` 和 `moon.pkg`，保留原来的模块名。
+此时依赖解析到本地源码，运行结果仍是 `7`。
