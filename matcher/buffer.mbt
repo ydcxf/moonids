@@ -87,6 +87,7 @@ priv enum Operation {
   Literal(Content)
   Regular(Regex)
   Size(Bound)
+  Query(String, (Bytes) -> Bool)
   BytesOp(ByteSpec)
 }
 
@@ -221,7 +222,7 @@ fn Builder::finish(self : Builder) -> Array[Program] raise @rules.ParseError {
         }
         previous = previous || !re.negated
       }
-      Size(_) => ()
+      Size(_) | Query(_, _) => ()
       Literal(content) => {
         content.validate()
         for

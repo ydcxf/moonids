@@ -99,7 +99,7 @@ pub fn is_supported_keyword(name : String) -> Bool {
   @packet.is_transform(name) ||
   byte_keyword(name) ||
   is_field(name) ||
-  name == "bsize" ||
+  name is ("bsize" | "moonids.buffer" | "dataset" | "datarep") ||
   sticky_buffer(name) is Some(_) ||
   legacy_buffer(name) is Some(_) ||
   name
@@ -124,7 +124,16 @@ pub fn is_supported_keyword(name : String) -> Bool {
 }
 
 ///|
-pub fn unsupported_variant(keyword : @rules.Keyword) -> String? {
+pub fn unsupported_variant(
+  keyword : @rules.Keyword,
+  lookups~ : Lookups = Lookups::empty(),
+) -> String? {
+  if keyword.name is ("dataset" | "datarep") {
+    let operation = lookups.resolve(keyword) catch { _ => return None }
+    if operation is None {
+      return Some(keyword.name)
+    }
+  }
   if keyword.value is Some(v) {
     if keyword.name == "pcre" {
       ignore(regex_value(v)) catch {
@@ -260,6 +269,7 @@ pub fn read_sid(rule : @rules.Rule) -> UInt32 raise @rules.ParseError {
 pub fn compile_rule(
   rule : @rules.Rule,
   vars : @rules.Variables,
+  lookups~ : Lookups = Lookups::empty(),
 ) -> CompiledRule raise @rules.ParseError {
   let sid = read_sid(rule)
   let header = @rules.compile_header(rule.header, vars)
@@ -276,7 +286,10 @@ pub fn compile_rule(
   let mut severity = 3
   for keyword in rule.keywords {
     if !is_supported_keyword(keyword.name) ||
-      (keyword.name != "pcre" && unsupported_variant(keyword) is Some(_)) {
+      (
+        !(keyword.name is ("pcre" | "dataset" | "datarep")) &&
+        unsupported_variant(keyword, lookups~) is Some(_)
+      ) {
       raise @rules.Invalid(
         keyword.location,
         "unsupported keyword '\{keyword.name}'",
@@ -304,6 +317,22 @@ pub fn compile_rule(
     }
     match keyword.name {
       "sid" => ()
+      "moonids.buffer" => plan.select(custom_buffer(keyword), keyword.location)
+      "dataset" | "datarep" => {
+        guard plan.active != "payload" else {
+          raise @rules.Invalid(
+            keyword.location,
+            "lookup requires a sticky buffer",
+          )
+        }
+        guard lookups.resolve(keyword) is Some(query) else {
+          raise @rules.Invalid(
+            keyword.location,
+            "unsupported lookup or missing provider",
+          )
+        }
+        plan.add(query)
+      }
       "pcre" => plan.regex(required_value(keyword))
       "flowbits" => flow.bit(required_value(keyword))
       name if byte_keyword(name) => plan.add(BytesOp(byte_spec(keyword)))

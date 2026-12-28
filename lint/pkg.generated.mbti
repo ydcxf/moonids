@@ -8,7 +8,7 @@ import {
 }
 
 // Values
-pub fn check(String, @rules.Variables) -> Report
+pub fn check(String, @rules.Variables, lookups? : @matcher.Lookups) -> Report
 
 pub fn coverage(String, @rules.Variables) -> Coverage
 

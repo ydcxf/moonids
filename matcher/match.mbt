@@ -137,6 +137,12 @@ fn Operation::apply(
   match self {
     Regular(re) => re.search(data, state, from, ctx)
     BytesOp(b) => b.apply(data, state)
+    Query(_, test_buffer) =>
+      if test_buffer(data) {
+        Some(advance(state))
+      } else {
+        None
+      }
     Size(condition) =>
       if condition.accept(data.length()) {
         Some(advance(state))

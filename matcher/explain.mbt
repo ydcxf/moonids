@@ -65,6 +65,7 @@ fn Operation::label(self : Operation) -> String {
         Compute(_, _, _) => "byte_math"
       }
     Size(_) => "bsize"
+    Query(label, _) => label
   }
 }
 

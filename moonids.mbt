@@ -14,7 +14,7 @@ pub using @packet {
 pub using @rules {type Variables}
 
 ///|
-pub using @matcher {type Engine, type Finding}
+pub using @matcher {type Engine, type Finding, type Lookups}
 
 ///|
 pub using @lint {type Issue, type Level}
@@ -34,8 +34,9 @@ pub fn load(
   source : String,
   vars : Variables,
   skip_unsupported~ : Bool = false,
+  lookups~ : Lookups = Lookups::empty(),
 ) -> RuleSet {
-  let report = @lint.check(source, vars)
+  let report = @lint.check(source, vars, lookups~)
   let engine = if report.can_run(skip_unsupported~) {
     Some(@matcher.Engine::from_rules(report.compiled))
   } else {

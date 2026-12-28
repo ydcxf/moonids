@@ -9,7 +9,7 @@ import {
 }
 
 // Values
-pub fn load(String, @rules.Variables, skip_unsupported? : Bool) -> RuleSet
+pub fn load(String, @rules.Variables, skip_unsupported? : Bool, lookups? : @matcher.Lookups) -> RuleSet
 
 pub fn read_pcap(Bytes) -> @packet.Capture raise @packet.CaptureError
 
@@ -39,6 +39,8 @@ pub using @matcher {type Finding}
 pub using @lint {type Issue}
 
 pub using @lint {type Level}
+
+pub using @matcher {type Lookups}
 
 pub using @packet {type Packet}
 

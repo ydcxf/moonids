@@ -9,7 +9,7 @@ import {
 }
 
 // Values
-pub fn compile_rule(@rules.Rule, @rules.Variables) -> CompiledRule raise @rules.ParseError
+pub fn compile_rule(@rules.Rule, @rules.Variables, lookups? : Lookups) -> CompiledRule raise @rules.ParseError
 
 pub fn is_supported_keyword(String) -> Bool
 
@@ -19,7 +19,7 @@ pub fn supports_action(String) -> Bool
 
 pub fn supports_protocol(String) -> Bool
 
-pub fn unsupported_variant(@rules.Keyword) -> String?
+pub fn unsupported_variant(@rules.Keyword, lookups? : Lookups) -> String?
 
 // Errors
 
@@ -47,6 +47,12 @@ pub(all) struct Finding {
   buffers : Array[String]
   instances : Array[Int32]
 }
+
+pub(all) struct Lookups {
+  datasets : Map[String, (Bytes) -> Bool?]
+  reputations : Map[String, (Bytes) -> Int32?]
+}
+pub fn Lookups::empty() -> Self
 
 // Type aliases
 
