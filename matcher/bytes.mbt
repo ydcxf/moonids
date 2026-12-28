@@ -195,6 +195,12 @@ fn ByteSpec::apply(self : ByteSpec, data : Bytes, state : Position) -> Choice? {
       }
       Some(advance({ ..state, cursor: next.to_int(), }))
     }
+    Compute(name, op, right) => {
+      guard calculate(n, op, state.value(right), self.signed) is Some(result) else {
+        return None
+      }
+      Some(state.assign(name, result, state.cursor))
+    }
     Extract(name) => Some(state.assign(name, n, at + used))
     Present(_) => None
   }

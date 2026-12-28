@@ -69,6 +69,7 @@ priv enum ByteKind {
   Compare(String, Operand, Bool)
   Jump
   Extract(String)
+  Compute(String, String, Operand)
 }
 
 ///|
@@ -100,7 +101,10 @@ fn ByteSpec::validate(
       value.check(vars, self.loc)
       false
     }
-    Extract(name) => {
+    Extract(name) | Compute(name, _, _) => {
+      if self.kind is Compute(_, _, value) {
+        value.check(vars, self.loc)
+      }
       if !identifier(name) || vars.contains(name) {
         raise @rules.Invalid(
           self.loc,
@@ -117,7 +121,8 @@ fn ByteSpec::validate(
 
 ///|
 fn byte_keyword(name : String) -> Bool {
-  name is ("byte_extract" | "byte_jump" | "byte_test" | "isdataat")
+  name
+  is ("byte_math" | "byte_extract" | "byte_jump" | "byte_test" | "isdataat")
 }
 
 ///|
@@ -125,6 +130,9 @@ fn byte_spec(key : @rules.Keyword) -> ByteSpec raise @rules.ParseError {
   let value = required_value(key)
   let loc = value.location
   let args = value.text.split(",").map(v => v.trim().to_owned()).collect()
+  if key.name == "byte_math" {
+    return byte_math(key, args, loc)
+  }
   let (kind, width, offset, after) : (ByteKind, Operand, Operand, Int32) = match
     (key.name, args) {
     ("isdataat", [a, ..]) => {
