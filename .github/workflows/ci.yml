@@ -44,3 +44,12 @@ jobs:
           moon run cmd/main -- run examples/demo.rules examples/packets.json --vars examples/vars.json --summary
           moon run cmd/main > "$RUNNER_TEMP/demo.jsonl"
           jq -se 'map(.alert.signature_id) == [1000001,1000002]' "$RUNNER_TEMP/demo.jsonl"
+      - name: Install Ubuntu Suricata for offline comparison
+        run: |
+          sudo apt-get update -qq -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends suricata
+          suricata -V | grep -E 'version 7\.0\.'
+      - name: Compare synthetic PCAP alerts in order on Native and Wasm
+        run: |
+          python3 tools/differential.py --target native
+          python3 tools/differential.py --target wasm
