@@ -33,7 +33,7 @@ test "request line retains original URI and normalizes the path" {
     event.buffer("http.uri.raw"),
     Some(b"/book/../a//%62?x=hello+world"),
   )
-  assert_eq(event.buffer("http.host"), Some(b"example.test"))
+  assert_eq(event.buffer("http.host"), Some(b"Example.test"))
   assert_eq(event.buffer("http.host.raw"), Some(b"Example.test:8080"))
 }
 
@@ -103,7 +103,7 @@ test "absolute target takes authority before Host" {
     b"GET http://ABC.test:8888/info HTTP/1.0\r\nHost: other.test\r\n\r\n",
   ).decode()
   assert_eq(e.buffer("http.host"), Some(b"abc.test"))
-  assert_eq(e.buffer("http.host.raw"), Some(b"ABC.test:8888"))
+  assert_eq(e.buffer("http.host.raw"), Some(b"abc.test"))
 }
 
 ///|

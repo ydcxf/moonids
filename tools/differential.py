@@ -286,31 +286,32 @@ def inspect_both(c, args):
 
 
 def host_probe(directory, args):
-    """Report, rather than silently filter, a libhtp normalization difference.
+    """Regression for a version-specific difference from the published docs.
 
-    Suricata 7 documents lowercasing http.host, but some builds retain case
-    when the Host header includes a port. The response is a positive control.
+    Both 7.0.3 and 7.0.15 preserve case when splitting a Host header with an
+    explicit port. An absolute URI instead supplies a lowercased authority.
+    Keep both case-sensitive signatures and a response control in every run.
     """
     directory.mkdir()
     c = Corpus(directory)
-    c.rule(3100003, "http any any -> any 80",
-           'flow:established,to_server; content:"X-Case: h3|0d 0a|"; http_header; '
-           'http.host; content:"books.test"; endswith;')
+    prefix = 'flow:established,to_server; content:"X-Case: h3|0d 0a|"; http_header; http.host; '
+    c.rule(3100003, "http any any -> any 80", prefix + 'content:"books.test"; endswith;')
+    c.rule(3100998, "http any any -> any 80", prefix + 'pcre:"/^BOOKS[.]test$/";')
     c.rule(3100999, "http any 80 -> any any",
            'flow:established,to_client; http.stat_code; content:"202";')
     for i in range(0, 12, 2):
-        req = f"GET /other/{i} HTTP/1.1\r\nHost: BOOKS.test:80\r\nX-Case: h3\r\n\r\n"
-        c.add(f"case-port-{i}", 80, req.encode(), [3100003, 3100999],
-              b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n")
+        for absolute in (False, True):
+            name = "BOOKS.test:80"
+            target = (f"http://{name}" if absolute else "") + f"/other/{i}"
+            req = f"GET {target} HTTP/1.1\r\nHost: {name}\r\nX-Case: h3\r\n\r\n"
+            c.add(f"host-{absolute}-{i}", 80, req.encode(), [3100003 if absolute else 3100998, 3100999],
+                  b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n")
     local, reference = inspect_both(c, args)
-    if local != c.expected:
-        raise SystemExit("MoonIDS did not normalize all six hostnames as documented")
-    if reference == c.expected:
-        print("Host/port probe: 6/6 agree with documented lowercase normalization")
-    elif reference == [(client, 3100999) for client in c.cases]:
-        print("Host/port probe: 6 known differences, reference keeps case with an explicit port")
-    else:
-        raise SystemExit(f"Unexpected host/port profile, including control alerts: {reference}")
+    if local != c.expected or reference != c.expected:
+        compare(c, "MoonIDS (host)", local)
+        compare(c, "Suricata (host)", reference)
+        raise SystemExit("Host/port regression")
+    print("Host/port probe: all 12 requests and 24 alerts agree in order")
 
 
 def replay(directory, args):

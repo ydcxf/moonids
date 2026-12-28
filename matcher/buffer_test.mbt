@@ -14,7 +14,7 @@ fn rejects(options : String) -> Bool {
 
 ///|
 fn request() -> Bytes {
-  b"POST /%64emo HTTP/1.1\r\nHost: Example.test:80\r\nUser-Agent: local\r\nContent-Length: 3\r\n\r\nabc"
+  b"POST /%64emo HTTP/1.1\r\nHost: Example.test\r\nUser-Agent: local\r\nContent-Length: 3\r\n\r\nabc"
 }
 
 ///|

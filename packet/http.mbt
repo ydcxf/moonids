@@ -78,8 +78,14 @@ fn normalize_uri(raw : BytesView) -> Bytes {
 }
 
 ///|
-fn set_host(out : Map[String, Bytes], host : Bytes) -> Unit {
-  out["http.host.raw"] = host
+/// Replayed against 7.0.3 and 7.0.15. A port in the Host field preserves
+/// case after splitting. Absolute URI authority wins and is normalized in
+/// both buffers. The isolated PCAP suite checks both outcomes.
+fn set_host(
+  out : Map[String, Bytes],
+  host : Bytes,
+  authority~ : Bool = false,
+) -> Unit {
   let end = if host.has_prefix(b"[") {
     match host.find(b"]") {
       Some(i) => i + 1
@@ -88,7 +94,13 @@ fn set_host(out : Map[String, Bytes], host : Bytes) -> Unit {
   } else {
     host.find(b":").unwrap_or(host.length())
   }
-  out["http.host"] = ascii_lower(host[:end])
+  let name = if !authority && end < host.length() {
+    host[:end].to_owned()
+  } else {
+    ascii_lower(host[:end])
+  }
+  out["http.host"] = name
+  out["http.host.raw"] = if authority { name } else { host }
 }
 
 ///|
@@ -103,7 +115,7 @@ fn request_target(uri : Bytes, out : Map[String, Bytes]) -> Unit {
   }
   if start > 0 {
     let end = start + uri[start:].find(b"/").unwrap_or(uri.length() - start)
-    set_host(out, uri[start:end].to_owned())
+    set_host(out, uri[start:end].to_owned(), authority=true)
     out["http.uri"] = normalize_uri(uri[end:])
   } else {
     out["http.uri"] = normalize_uri(uri)
