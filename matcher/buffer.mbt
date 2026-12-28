@@ -70,6 +70,7 @@ fn legacy_buffer(name : String) -> String? {
 priv enum Operation {
   Literal(Content)
   Size(Bound)
+  BytesOp(ByteSpec)
 }
 
 ///|
@@ -162,15 +163,29 @@ fn Builder::finish(self : Builder) -> Array[Program] raise @rules.ParseError {
   let groups : Array[Program] = []
   let mut saw_fast = false
   let mut previous = false
+  let vars : Map[String, Unit] = Map([])
   for clause in self.clauses {
     if clause.fresh || groups.last().map(g => g.name) != Some(clause.name) {
       groups.push({ name: clause.name, ops: [], })
+      vars.clear()
       previous = false
     }
     match clause.op {
+      BytesOp(b) => previous = b.validate(vars) || previous
       Size(_) => ()
       Literal(content) => {
         content.validate(previous)
+        for
+          arg in [
+            content.offset,
+            content.depth,
+            content.within,
+            content.distance,
+          ] {
+          if arg is Some(value) {
+            value.check(vars, content.location)
+          }
+        }
         if content.explicit_fast {
           if saw_fast {
             raise @rules.Invalid(

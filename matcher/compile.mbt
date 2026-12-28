@@ -8,10 +8,10 @@ priv struct Content {
   location : @rules.Location
   mut nocase : Bool
   mut explicit_fast : Bool
-  mut offset : Int32?
-  mut depth : Int32?
-  mut distance : Int32?
-  mut within : Int32?
+  mut offset : Operand?
+  mut depth : Operand?
+  mut distance : Operand?
+  mut within : Operand?
 }
 
 ///|
@@ -75,19 +75,23 @@ fn read_uint(keyword : @rules.Keyword) -> UInt32 raise @rules.ParseError {
 fn read_window(
   keyword : @rules.Keyword,
   low : Int32,
-) -> Int32 raise @rules.ParseError {
+) -> Operand raise @rules.ParseError {
   let value = required_value(keyword)
+  if identifier(value.text) {
+    return Local(value.text)
+  }
   let number = @string.parse_int(value.text) catch {
     _ => raise @rules.Invalid(value.location, "expected a decimal byte offset")
   }
   if number < low || number > 1048576 {
     raise @rules.Invalid(value.location, "byte offset out of range")
   }
-  number
+  Number(number.to_int64())
 }
 
 ///|
 pub fn is_supported_keyword(name : String) -> Bool {
+  byte_keyword(name) ||
   is_field(name) ||
   name == "bsize" ||
   sticky_buffer(name) is Some(_) ||
@@ -210,7 +214,7 @@ fn Content::validate(
     )
   }
   for width in [self.depth, self.within] {
-    if width is Some(size) && size < self.bytes.length() {
+    if width is Some(Number(size)) && size < self.bytes.length().to_int64() {
       raise @rules.Invalid(
         self.location,
         "content does not fit its search window",
@@ -274,6 +278,7 @@ pub fn compile_rule(
     }
     match keyword.name {
       "sid" => ()
+      name if byte_keyword(name) => plan.add(BytesOp(byte_spec(keyword)))
       "bsize" => {
         let v = required_value(keyword)
         plan.add(Size(bound(v.text, 2147483647, v.location)))

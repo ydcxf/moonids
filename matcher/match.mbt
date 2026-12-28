@@ -26,6 +26,7 @@ fn bytes_match(
 priv struct Position {
   cursor : Int32
   path : MatchPath?
+  locals : Map[String, Int64]
 }
 
 ///|
@@ -44,7 +45,7 @@ priv struct Attempt {
 ///|
 fn found(state : Position, start : Int32, end : Int32, next : Int32?) -> Choice {
   let path = { span: { start, end, }, previous: state.path, }
-  { state: { cursor: end, path: Some(path), }, next, }
+  { state: { ..state, cursor: end, path: Some(path), }, next, }
 }
 
 ///|
@@ -60,16 +61,32 @@ fn Content::search(
   from : Int32,
 ) -> Choice? {
   let relative = self.distance is Some(_) || self.within is Some(_)
-  let left = if relative {
-    state.cursor + self.distance.unwrap_or(0)
-  } else {
-    self.offset.unwrap_or(0)
+  let delta = state.window(
+    if relative {
+      self.distance
+    } else {
+      self.offset
+    },
+    0,
+  )
+  let width = state.window(
+    if relative {
+      self.within
+    } else {
+      self.depth
+    },
+    2147483647,
+  )
+  if delta < -2147483648 ||
+    delta > 2147483647 ||
+    width < 0 ||
+    width > 2147483647 ||
+    (!relative && delta < 0) {
+    return None
   }
-  let width = if relative { self.within } else { self.depth }
-  let right = match width {
-    None => data.length()
-    Some(n) => (left + n).min(data.length())
-  }
+  let start = if relative { state.cursor.to_int64() + delta } else { delta }
+  let left = start.max(0).min(2147483647).to_int()
+  let right = (start + width).min(data.length().to_int64()).max(0).to_int()
   let size = self.bytes.length()
   let last = if self.starts { (right - size).min(0) } else { right - size }
   let first = if self.ends {
@@ -113,6 +130,7 @@ fn Operation::apply(
   from : Int32,
 ) -> Choice? {
   match self {
+    BytesOp(b) => b.apply(data, state)
     Size(condition) =>
       if condition.accept(data.length()) {
         Some(advance(state))
@@ -127,7 +145,7 @@ fn Operation::apply(
 /// Only an unresolved alternative needs a stack slot. State is immutable so
 /// failing a relative condition cannot change a retry's cursor or earlier spans.
 fn Program::evaluate(self : Program, data : Bytes) -> Array[@packet.Span]? {
-  let initial : Position = { cursor: 0, path: None, }
+  let initial : Position = { cursor: 0, path: None, locals: Map([]), }
   let stack : Array[Attempt] = [{ step: 0, state: initial, from: 0, }]
   while stack.pop() is Some(attempt) {
     let i = attempt.step
