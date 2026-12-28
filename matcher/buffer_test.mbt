@@ -208,3 +208,23 @@ test "SNI and JA4 buffers may come from an external decoder" {
   ])
   assert_eq(e.inspect_event(event).length(), 1)
 }
+
+///|
+test "old HTTP field names select the following contents, unlike http_uri" {
+  let data = b"POST / HTTP/1.1\r\nHost: a.test\r\nContent-Type: text/plain\r\nContent-Length: 1\r\nAccept: text/plain\r\nAccept-Language: en\r\nAccept-Encoding: gzip\r\nConnection: close\r\nReferer: book\r\n\r\nA"
+  for
+    (name, value) in [
+      ("http_protocol", "HTTP/1.1"),
+      ("http_header_names", "|0d 0a|Host|0d 0a|"),
+      ("http_content_len", "1"),
+      ("http_content_type", "text/plain"),
+      ("http_accept", "text/plain"),
+      ("http_accept_lang", "en"),
+      ("http_accept_enc", "gzip"),
+      ("http_connection", "close"),
+      ("http_referer", "book"),
+    ] {
+    assert_true(matches("\{name}; content:\"\{value}\";", data))
+    assert_true(rejects("content:\"x\"; \{name};"))
+  }
+}

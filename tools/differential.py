@@ -132,6 +132,7 @@ def http_cases(c):
         'http.uri; content:"read"; distance:1; within:4;',
         r'http.uri; pcre:"/^[/]read/R";',
         'http.host; bsize:10; dotprefix; content:".books.test"; startswith;',
+        'http_header_names; content:"|0d 0a|Host|0d 0a|"; http_content_type; content:"text/plain";',
     ]
     # Several flows trigger two different signatures, in request/response order.
     c.rule(3100999, "http any 80 -> any any",
@@ -159,10 +160,12 @@ def http_cases(c):
             agent = "rEaDeR" if yes else "viewer"
             theme = "green" if yes else "orange"
             color = "blue" if yes else "gray"
+            media = "text/plain" if yes else "application/json"
+            media_header = f"Content-Type: {media}\r\n" if index == 17 else ""
             body = f"book={'map' if yes else 'note'}&n={i}"
             request = (f"{method} {path} HTTP/1.1\r\nHost: {host}\r\n"
                        f"X-Case: h{index}\r\nX-Color: {color}\r\nUser-Agent: {agent}/{i}\r\n"
-                       f"Cookie: theme={theme}\r\nContent-Length: {len(body)}\r\n\r\n{body}")
+                       f"{media_header}Cookie: theme={theme}\r\nContent-Length: {len(body)}\r\n\r\n{body}")
             status = "202 Accepted" if i % 3 == 0 else "200 OK"
             reply = f"HTTP/1.1 {status}\r\nContent-Length: 2\r\n\r\nOK"
             expected = [sid] if yes else []

@@ -1,5 +1,5 @@
 ///|
-/// Pure transforms available between a sticky selector and its first test.
+/// Pure transforms project a new view of the selected buffer for later tests.
 pub fn is_transform(name : String) -> Bool {
   name
   is ("dotprefix"
