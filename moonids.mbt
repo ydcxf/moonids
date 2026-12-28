@@ -1,5 +1,11 @@
 ///|
-pub using @packet {type Packet, type Protocol, type Alert, type Span}
+pub using @packet {
+  type Packet,
+  type Event,
+  type Protocol,
+  type Alert,
+  type Span,
+}
 
 ///|
 pub using @rules {type Variables}

@@ -22,6 +22,22 @@ pub(all) struct Alert {
 }
 
 #derive(@debug.Debug)
+pub(all) struct Event {
+  packet : Packet
+  buffers : Map[String, Bytes]
+  app_protocol : String?
+  to_server : Bool?
+  established : Bool?
+  ttl : Int32?
+  flags : Int32?
+  icmp_type : Int32?
+  icmp_code : Int32?
+  icmp_id : Int32?
+  icmp_seq : Int32?
+}
+pub fn Event::buffer(Self, String) -> Bytes?
+
+#derive(@debug.Debug)
 pub(all) struct Packet {
   timestamp : String
   protocol : Protocol
@@ -31,6 +47,7 @@ pub(all) struct Packet {
   dest_port : Int32?
   payload : Bytes
 }
+pub fn Packet::decode(Self) -> Event
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Protocol {
