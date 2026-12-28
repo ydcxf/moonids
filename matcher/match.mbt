@@ -59,6 +59,7 @@ fn Content::search(
   data : Bytes,
   state : Position,
   from : Int32,
+  ctx : Evaluation,
 ) -> Choice? {
   let relative = self.distance is Some(_) || self.within is Some(_)
   let delta = state.window(
@@ -96,6 +97,9 @@ fn Content::search(
   }
   if first <= last {
     for at in first..<=last {
+      if at > first && (at - first) % 64 == 0 && !ctx.spend(1) {
+        return None
+      }
       if bytes_match(data, at, self.bytes, self.nocase) {
         if self.negated {
           return None
@@ -128,9 +132,10 @@ fn Operation::apply(
   data : Bytes,
   state : Position,
   from : Int32,
+  ctx : Evaluation,
 ) -> Choice? {
   match self {
-    Regular(re) => re.search(data, state, from)
+    Regular(re) => re.search(data, state, from, ctx)
     BytesOp(b) => b.apply(data, state)
     Size(condition) =>
       if condition.accept(data.length()) {
@@ -138,21 +143,31 @@ fn Operation::apply(
       } else {
         None
       }
-    Literal(c) => c.search(data, state, from)
+    Literal(c) => c.search(data, state, from, ctx)
   }
 }
 
 ///|
 /// Only an unresolved alternative needs a stack slot. State is immutable so
 /// failing a relative condition cannot change a retry's cursor or earlier spans.
-fn Program::evaluate(self : Program, data : Bytes) -> Array[@packet.Span]? {
+fn Program::evaluate(
+  self : Program,
+  data : Bytes,
+  ctx : Evaluation,
+) -> Array[@packet.Span]? {
   let initial : Position = { cursor: 0, path: None, locals: Map([]), }
   let stack : Array[Attempt] = [{ step: 0, state: initial, from: 0, }]
   while stack.pop() is Some(attempt) {
     let i = attempt.step
-    guard self.ops[i].apply(data, attempt.state, attempt.from) is Some(choice) else {
-      continue
+    if !ctx.spend(1) {
+      return None
     }
+    let result = self.ops[i].apply(data, attempt.state, attempt.from, ctx)
+    ctx.step(self, attempt, result)
+    if ctx.stopped {
+      return None
+    }
+    guard result is Some(choice) else { continue }
     if i + 1 == self.ops.length() {
       let spans = []
       let mut link = choice.state.path
@@ -174,18 +189,22 @@ fn Program::evaluate(self : Program, data : Bytes) -> Array[@packet.Span]? {
 fn Program::match_buffer(
   self : Program,
   event : @packet.Event,
+  ctx : Evaluation,
 ) -> (Int32, Array[@packet.Span])? {
   if event.buffer(self.name) is Some(primary) {
-    if self.evaluate(primary) is Some(spans) {
+    if self.evaluate(primary, ctx) is Some(spans) {
       return Some((0, spans))
     }
   }
   if event.alternatives.get(self.name) is Some(others) {
     for i, data in others {
-      if self.evaluate(data) is Some(spans) {
+      if self.evaluate(data, ctx) is Some(spans) {
         return Some((i + 1, spans))
       }
     }
+  }
+  if event.buffer(self.name) is None && ctx.steps is Some(_) {
+    ctx.log("[missing] " + self.name)
   }
   None
 }
@@ -209,24 +228,38 @@ fn CompiledRule::inspect_one(
   src_ip : @rules.Ip,
   dest_ip : @rules.Ip,
   bits : Map[String, Unit],
+  ctx : Evaluation,
 ) -> Finding? {
   let packet = event.packet
-  if self.header.rejection(
-      protocol,
-      event.app_protocol,
-      src_ip,
-      packet.src_port,
-      dest_ip,
-      packet.dest_port,
-    )
-    is Some(_) {
+  let failed = self.header.rejection(
+    protocol,
+    event.app_protocol,
+    src_ip,
+    packet.src_port,
+    dest_ip,
+    packet.dest_port,
+  )
+  ctx.header(failed)
+  if failed is Some(_) {
     return None
   }
   if !self.flow.accept(event, bits) {
+    ctx.log("[fail] flow/flowbits")
     return None
   }
+  if self.flow.uses_state() {
+    ctx.log("[ok] flow/flowbits")
+  }
   for field in self.fields {
-    if !field.matches(event) {
+    let ok = field.matches(event)
+    if ctx.steps is Some(_) {
+      let name = match field {
+        TcpFlags(_) => "flags"
+        Numeric(name, _) => name
+      }
+      ctx.log((if ok { "[ok] " } else { "[fail] " }) + name)
+    }
+    if !ok {
       return None
     }
   }
@@ -234,7 +267,7 @@ fn CompiledRule::inspect_one(
   let buffers = []
   let instances = []
   for group in self.programs {
-    guard group.match_buffer(event) is Some((instance, spans)) else {
+    guard group.match_buffer(event, ctx) is Some((instance, spans)) else {
       return None
     }
     for span in spans {
@@ -263,6 +296,13 @@ pub fn CompiledRule::inspect_packet(
     return None
   }
   self
-  .inspect_one(packet.decode(), protocol, src_ip, dest_ip, Map([]))
+  .inspect_one(
+    packet.decode(),
+    protocol,
+    src_ip,
+    dest_ip,
+    Map([]),
+    evaluation(None, 350000, 64),
+  )
   .map(f => f.alert)
 }

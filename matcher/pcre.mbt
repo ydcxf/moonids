@@ -94,11 +94,21 @@ fn Regex::search(
   data : Bytes,
   state : Position,
   from : Int32,
+  ctx : Evaluation,
 ) -> Choice? {
   let base = if self.relative { state.cursor } else { 0 }
-  let result = self.pattern.search(data[base:], from=(from - base).max(0)) catch {
-    _ => return None
+  let (result, cost) = self.pattern.search_counted(
+    data[base:],
+    (from - base).max(0),
+    ctx.left,
+    ctx.depth,
+  ) catch {
+    _ => {
+      ctx.stopped = true
+      return None
+    }
   }
+  ignore(ctx.spend(cost))
   match result {
     Some(_) if self.negated => None
     Some((a, b)) =>

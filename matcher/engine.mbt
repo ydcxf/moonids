@@ -6,12 +6,17 @@ struct Engine {
   flows : Map[String, Connection]
   stateful : Bool
   flow_limit : Int32
+  match_limit : Int32
+  depth_limit : Int32
+  limited : Array[UInt32]
 }
 
 ///|
 pub fn Engine::from_rules(
   rules : ArrayView[CompiledRule],
   flow_limit~ : Int32 = 65536,
+  match_limit~ : Int32 = 350000,
+  depth_limit~ : Int32 = 64,
 ) -> Engine {
   let patterns : Map[String, Array[@prefilter.Pattern]] = Map([])
   let fallback = []
@@ -37,6 +42,9 @@ pub fn Engine::from_rules(
     flows: Map([]),
     stateful: rules.any(r => r.flow.uses_state()),
     flow_limit: flow_limit.max(1),
+    match_limit: match_limit.max(1),
+    depth_limit: depth_limit.max(1),
+    limited: [],
   }
 }
 
@@ -67,6 +75,17 @@ pub fn Engine::inspect_event(
   self : Engine,
   event : @packet.Event,
 ) -> Array[Finding] raise @rules.ParseError {
+  self.scan(event, None, None)
+}
+
+///|
+fn Engine::scan(
+  self : Engine,
+  event : @packet.Event,
+  target : Int32?,
+  lines : Array[String]?,
+) -> Array[Finding] raise @rules.ParseError {
+  self.limited.clear()
   let packet = event.packet
   let src = packet_ip(packet.src_ip, 1)
   let dest = packet_ip(packet.dest_ip, 2)
@@ -100,6 +119,9 @@ pub fn Engine::inspect_event(
       }
     }
   }
+  if target is Some(i) {
+    candidates.push(i)
+  }
   candidates.sort()
   let alerts = []
   for passes in [true, false] {
@@ -113,10 +135,46 @@ pub fn Engine::inspect_event(
       if (rule.action == "pass") != passes {
         continue
       }
-      if rule.inspect_one(event, protocol, src, dest, bits) is Some(alert) {
+      let selected = target == Some(index)
+      let ctx = evaluation(
+        if selected {
+          lines
+        } else {
+          None
+        },
+        self.match_limit,
+        self.depth_limit,
+      )
+      let finding = rule.inspect_one(event, protocol, src, dest, bits, ctx)
+      if ctx.stopped {
+        self.limited.push(rule.id())
+        if selected {
+          ctx.log("[limit] sid \{rule.id()} aborted")
+        }
+        continue
+      }
+      if finding is Some(alert) {
         rule.flow.commit(bits)
         if passes {
+          if lines is Some(trace) {
+            trace.push(
+              if selected {
+                "[pass] sid \{rule.id()}"
+              } else {
+                "[skip] pass sid \{rule.id()}"
+              },
+            )
+          }
           return []
+        }
+        if selected {
+          ctx.log(
+            if rule.flow.silent {
+              "[noalert] sid \{rule.id()}"
+            } else {
+              "[alert] sid \{rule.id()}"
+            },
+          )
         }
         if !rule.flow.silent {
           alerts.push(alert)

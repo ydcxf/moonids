@@ -258,7 +258,19 @@ pub fn Pattern::search(
   limit~ : Int32 = 350000,
   depth_limit~ : Int32 = 64,
 ) -> (Int32, Int32)? raise RegexError {
-  guard from >= 0 && from <= data.length() else { return None }
+  self.search_counted(data, from, limit, depth_limit).0
+}
+
+///|
+/// Also report the cost, so a caller can share a budget across multiple searches.
+pub fn Pattern::search_counted(
+  self : Pattern,
+  data : BytesView,
+  from : Int32,
+  limit : Int32,
+  depth_limit : Int32,
+) -> ((Int32, Int32)?, Int32) raise RegexError {
+  guard from >= 0 && from <= data.length() else { return (None, 0) }
   let machine : Machine = {
     data,
     root: self.root,
@@ -269,11 +281,11 @@ pub fn Pattern::search(
   let empty = Array::make(self.slots + 1, None)
   for at in from..<=data.length() {
     if machine.run(self.root, at, empty, 0) is Some(result) {
-      return Some((at, result.at))
+      return (Some((at, result.at)), limit - machine.remaining)
     }
     if self.anchored {
       break
     }
   }
-  None
+  (None, limit - machine.remaining)
 }

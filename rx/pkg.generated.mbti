@@ -19,6 +19,7 @@ pub(all) suberror RegexError {
 // Types and methods
 type Pattern
 pub fn Pattern::search(Self, BytesView, from? : Int32, limit? : Int32, depth_limit? : Int32) -> (Int32, Int32)? raise RegexError
+pub fn Pattern::search_counted(Self, BytesView, Int32, Int32, Int32) -> ((Int32, Int32)?, Int32) raise RegexError
 
 // Type aliases
 
