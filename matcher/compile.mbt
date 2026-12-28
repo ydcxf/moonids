@@ -21,6 +21,7 @@ struct CompiledRule {
   alert : @packet.Alert
   programs : Array[Program]
   fields : Array[Field]
+  flow : FlowSpec
 }
 
 ///|
@@ -91,6 +92,7 @@ fn read_window(
 
 ///|
 pub fn is_supported_keyword(name : String) -> Bool {
+  name is ("flow" | "flowbits") ||
   byte_keyword(name) ||
   is_field(name) ||
   name == "bsize" ||
@@ -118,7 +120,18 @@ pub fn is_supported_keyword(name : String) -> Bool {
 }
 
 ///|
-pub fn unsupported_variant(_keyword : @rules.Keyword) -> String? {
+pub fn unsupported_variant(keyword : @rules.Keyword) -> String? {
+  if keyword.value is Some(v) {
+    for part in v.text.split(",") {
+      let word = part.trim()
+      if keyword.name == "flow" && word is ("only_stream" | "only_frag") {
+        return Some("flow:" + word.to_owned())
+      }
+      if byte_keyword(keyword.name) && word is ("dce" | "endian dce") {
+        return Some(keyword.name + ":dce")
+      }
+    }
+  }
   None
 }
 
@@ -253,6 +266,7 @@ pub fn compile_rule(
   let header = @rules.compile_header(rule.header, vars)
   let plan = builder()
   let fields = []
+  let flow = flow_spec()
   let singletons : Map[String, Unit] = Map([])
   let mut gid = 1U
   let mut rev = 0U
@@ -278,6 +292,7 @@ pub fn compile_rule(
     }
     match keyword.name {
       "sid" => ()
+      "flowbits" => flow.bit(required_value(keyword))
       name if byte_keyword(name) => plan.add(BytesOp(byte_spec(keyword)))
       "bsize" => {
         let v = required_value(keyword)
@@ -341,6 +356,7 @@ pub fn compile_rule(
             }
             severity = value.reinterpret_as_int()
           }
+          "flow" => flow.parse(required_value(keyword))
           _ if is_field(name) => fields.push(field(keyword))
           _ => raise @rules.Invalid(keyword.location, "unhandled keyword")
         }
@@ -352,6 +368,7 @@ pub fn compile_rule(
     action: rule.header.action.text,
     programs: plan.finish(),
     fields,
+    flow,
     alert: { sid, gid, rev, msg, category, severity, matches: [], },
   }
 }

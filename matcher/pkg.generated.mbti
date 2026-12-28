@@ -30,7 +30,9 @@ pub fn CompiledRule::id(Self) -> UInt32
 pub fn CompiledRule::inspect_packet(Self, @packet.Packet, String, @rules.Ip, @rules.Ip) -> @packet.Alert?
 
 type Engine
-pub fn Engine::from_rules(ArrayView[CompiledRule]) -> Self
+pub fn Engine::clear_flows(Self) -> Unit
+pub fn Engine::flow_count(Self) -> Int32
+pub fn Engine::from_rules(ArrayView[CompiledRule], flow_limit? : Int32) -> Self
 pub fn Engine::inspect(Self, @packet.Packet) -> Array[@packet.Alert] raise @rules.ParseError
 pub fn Engine::inspect_event(Self, @packet.Event) -> Array[Finding] raise @rules.ParseError
 pub fn Engine::rule_count(Self) -> Int32

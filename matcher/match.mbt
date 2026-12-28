@@ -206,6 +206,7 @@ fn CompiledRule::inspect_one(
   protocol : String,
   src_ip : @rules.Ip,
   dest_ip : @rules.Ip,
+  bits : Map[String, Unit],
 ) -> Finding? {
   let packet = event.packet
   if self.header.rejection(
@@ -217,6 +218,9 @@ fn CompiledRule::inspect_one(
       packet.dest_port,
     )
     is Some(_) {
+    return None
+  }
+  if !self.flow.accept(event, bits) {
     return None
   }
   for field in self.fields {
@@ -244,5 +248,10 @@ pub fn CompiledRule::inspect_packet(
   src_ip : @rules.Ip,
   dest_ip : @rules.Ip,
 ) -> @packet.Alert? {
-  self.inspect_one(packet.decode(), protocol, src_ip, dest_ip).map(f => f.alert)
+  if self.flow.silent || self.action == "pass" {
+    return None
+  }
+  self
+  .inspect_one(packet.decode(), protocol, src_ip, dest_ip, Map([]))
+  .map(f => f.alert)
 }

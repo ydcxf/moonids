@@ -3,10 +3,16 @@ struct Engine {
   rules : Array[CompiledRule]
   indexes : Map[String, @prefilter.Index]
   fallback : Array[Int32]
+  flows : Map[String, Connection]
+  stateful : Bool
+  flow_limit : Int32
 }
 
 ///|
-pub fn Engine::from_rules(rules : ArrayView[CompiledRule]) -> Engine {
+pub fn Engine::from_rules(
+  rules : ArrayView[CompiledRule],
+  flow_limit~ : Int32 = 65536,
+) -> Engine {
   let patterns : Map[String, Array[@prefilter.Pattern]] = Map([])
   let fallback = []
   for i, rule in rules {
@@ -24,7 +30,14 @@ pub fn Engine::from_rules(rules : ArrayView[CompiledRule]) -> Engine {
   for name, entries in patterns {
     indexes[name] = @prefilter.Index::new(entries)
   }
-  { rules: rules.to_owned(), indexes, fallback, }
+  {
+    rules: rules.to_owned(),
+    indexes,
+    fallback,
+    flows: Map([]),
+    stateful: rules.any(r => r.flow.uses_state()),
+    flow_limit: flow_limit.max(1),
+  }
 }
 
 ///|
@@ -71,6 +84,11 @@ pub fn Engine::inspect_event(
     Icmp => "icmp"
     Icmpv6 => "icmpv6"
   }
+  let (event, bits) = if self.stateful {
+    self.observe(event, src, dest)
+  } else {
+    (event, Map([]))
+  }
   let candidates = self.fallback.copy()
   for name, index in self.indexes {
     if event.buffer(name) is Some(data) {
@@ -84,17 +102,26 @@ pub fn Engine::inspect_event(
   }
   candidates.sort()
   let alerts = []
-  let mut previous = -1
-  for index in candidates {
-    if index == previous {
-      continue
-    }
-    previous = index
-    if self.rules[index].inspect_one(event, protocol, src, dest) is Some(alert) {
-      if alert.action == "pass" {
-        return []
+  for passes in [true, false] {
+    let mut previous = -1
+    for index in candidates {
+      if index == previous {
+        continue
       }
-      alerts.push(alert)
+      previous = index
+      let rule = self.rules[index]
+      if (rule.action == "pass") != passes {
+        continue
+      }
+      if rule.inspect_one(event, protocol, src, dest, bits) is Some(alert) {
+        rule.flow.commit(bits)
+        if passes {
+          return []
+        }
+        if !rule.flow.silent {
+          alerts.push(alert)
+        }
+      }
     }
   }
   alerts
