@@ -149,7 +149,10 @@ fn keyword_char(c : Char) -> Bool {
 }
 
 ///|
-fn Cursor::read_value(self : Cursor) -> Token raise ParseError {
+fn Cursor::read_value(
+  self : Cursor,
+  reference~ : Bool = false,
+) -> Token raise ParseError {
   self.skip_spaces()
   let start = self.index
   let location = self.location()
@@ -158,7 +161,7 @@ fn Cursor::read_value(self : Cursor) -> Token raise ParseError {
   let mut escaped = false
   let mut end = start
   while self.peek() is Some(c) {
-    if !in_quote && (c == ';' || (c == ')' && nesting == 0)) {
+    if !in_quote && (c == ';' || (!reference && c == ')' && nesting == 0)) {
       break
     }
     if escaped {
@@ -167,9 +170,9 @@ fn Cursor::read_value(self : Cursor) -> Token raise ParseError {
       escaped = true
     } else if c == '"' {
       in_quote = !in_quote
-    } else if !in_quote && c == '(' {
+    } else if !reference && !in_quote && c == '(' {
       nesting += 1
-    } else if !in_quote && c == ')' {
+    } else if !reference && !in_quote && c == ')' {
       nesting -= 1
     }
     self.index += 1
@@ -248,7 +251,8 @@ fn Cursor::keyword(self : Cursor) -> Keyword raise ParseError {
         None => Some(self.read_value())
       }
     } else {
-      Some(self.read_value())
+      // A URL is delimited by its semicolon, not by balanced punctuation.
+      Some(self.read_value(reference=name == "reference"))
     }
   } else {
     None

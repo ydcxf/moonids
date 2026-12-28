@@ -227,3 +227,23 @@ test "unterminated slash-delimited regex reports the option" {
   assert_eq(report.diagnostics.length(), 1)
   assert_eq(report.diagnostics[0].message, "unterminated slash-delimited regex")
 }
+
+///|
+test "a reference can contain a closing parenthesis in the URL" {
+  let input = "alert tcp any any -> any any (reference:url,docs.example.test/item/); sid:7;)"
+  let result = @rules.parse(input)
+  assert_eq(result.diagnostics.length(), 0)
+  guard result.rules is [rule] && rule.keywords[0].value is Some(value) else {
+    fail("missing reference")
+  }
+  assert_eq(value.text, "url,docs.example.test/item/)")
+  assert_eq(rule.keywords[1].name, "sid")
+}
+
+///|
+test "reference still requires a semicolon and rule terminator" {
+  let result = @rules.parse(
+    "alert tcp any any -> any any (sid:7;reference:url,example.test)",
+  )
+  assert_eq(result.diagnostics.length(), 1)
+}
