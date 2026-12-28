@@ -1,0 +1,5 @@
+# Original synthetic records on documentation networks only.
+alert http any any -> any 80 (msg:"Remember the requested book"; flow:established,to_server; http.method; content:"GET"; http.uri; content:"/books/"; startswith; pcre:"/^[0-9]+$/R"; flowbits:set,book.request; flowbits:noalert; sid:2000001; rev:1;)
+alert http any 80 -> any any (msg:"Book response"; flow:established,to_client; flowbits:isset,book.request; http.stat_code; content:"200"; http.response_body; content:"hello"; flowbits:unset,book.request; sid:2000002; rev:1;)
+alert udp any any -> any 9001 (msg:"Three-byte book tag"; content:"MB"; startswith; byte_test:1,=,3,0,relative; byte_jump:1,0,relative; content:"!"; within:1; sid:2000003; rev:1;)
+alert dns any any -> any 53 (msg:"Books lookup"; dns.query; content:"books.test"; endswith; sid:2000004; rev:1;)

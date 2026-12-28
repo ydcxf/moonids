@@ -1,0 +1,49 @@
+[
+  {
+    "timestamp": "2026-01-01T00:00:00Z",
+    "proto": "TCP",
+    "src_ip": "192.0.2.10",
+    "src_port": 53000,
+    "dest_ip": "198.51.100.20",
+    "dest_port": 80,
+    "payload_text": "GET /%62ooks/42 HTTP/1.1\r\nHost: books.test\r\n\r\n",
+    "established": true
+  },
+  {
+    "timestamp": "2026-01-01T00:00:01Z",
+    "proto": "TCP",
+    "src_ip": "198.51.100.20",
+    "src_port": 80,
+    "dest_ip": "192.0.2.10",
+    "dest_port": 53000,
+    "payload_text": "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello",
+    "established": true
+  },
+  {
+    "timestamp": "2026-01-01T00:00:02Z",
+    "proto": "UDP",
+    "src_ip": "192.0.2.10",
+    "src_port": 53000,
+    "dest_ip": "198.51.100.20",
+    "dest_port": 9001,
+    "payload_hex": "4d 42 03 61 62 63 21"
+  },
+  {
+    "timestamp": "2026-01-01T00:00:03Z",
+    "proto": "UDP",
+    "src_ip": "192.0.2.10",
+    "src_port": 53000,
+    "dest_ip": "198.51.100.20",
+    "dest_port": 9001,
+    "payload_hex": "4d 42 02 61 62 21"
+  },
+  {
+    "timestamp": "2026-01-01T00:00:04Z",
+    "proto": "UDP",
+    "src_ip": "192.0.2.10",
+    "src_port": 53000,
+    "dest_ip": "198.51.100.20",
+    "dest_port": 53,
+    "payload_hex": "00 01 01 00 00 01 00 00 00 00 00 00 05 62 6f 6f 6b 73 04 74 65 73 74 00 00 01 00 01"
+  }
+]

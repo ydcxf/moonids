@@ -83,6 +83,7 @@ fn run(
   vars : String?,
   skip : Bool,
   human : Bool,
+  explain~ : UInt32? = None,
 ) -> Int32 raise {
   let rules = @moonids.load(
     @fs.read_file_to_string(path),
@@ -94,8 +95,30 @@ fn run(
   }
   guard rules.engine is Some(engine) else { return 1 }
   let input = read_events(packets)
-  // Validate every decoded packet before writing any results.
-  let alerts = [ for event in input => engine.inspect_event(event) ]
+  if explain is Some(sid) {
+    let mut limited = false
+    for i, event in input {
+      let steps = engine.explain(event, sid)
+      println("packet \{i+1} sid \{sid} \{event.packet.timestamp}")
+      for step in steps {
+        println("  " + step)
+      }
+      if engine.limited_sids().contains(sid) {
+        limited = true
+      }
+    }
+    return if limited { 1 } else { 0 }
+  }
+  // Reject incomplete scans before emitting any partial result.
+  let alerts = []
+  for i, event in input {
+    alerts.push(engine.inspect_event(event))
+    let limits = engine.limited_sids()
+    if !limits.is_empty() {
+      eprintln("packet \{i+1} exceeded the match limit for sid \{limits[0]}")
+      return 1
+    }
+  }
   for i, event in input {
     for alert in alerts[i] {
       if human {
@@ -111,6 +134,9 @@ fn run(
 ///|
 fn usage() -> Unit {
   eprintln("Usage:")
+  eprintln(
+    "  moon run cmd/main -- explain <rules> <packets.json|capture.pcap> --sid <id> [--vars <json>] [--skip-unsupported]",
+  )
   eprintln("  moon run cmd/main")
   eprintln(
     "  moon run cmd/main -- check <rules> [--vars <json>] [--skip-unsupported]",
@@ -178,6 +204,17 @@ fn execute(args : ArrayView[String]) -> Int32 raise {
     ["check", file, .. rest] if !file.has_prefix("--") => {
       let flags = parse_flags(rest, false)
       check(file, flags.vars, flags.skip)
+    }
+    ["explain", file, packets, "--sid", id, .. rest] if !file.has_prefix("--") &&
+      !packets.has_prefix("--") => {
+      let sid = @string.parse_uint(id) catch {
+        _ => raise InvalidInput("expected a positive sid")
+      }
+      if sid == 0 {
+        raise InvalidInput("expected a positive sid")
+      }
+      let flags = parse_flags(rest, false)
+      run(file, packets, flags.vars, flags.skip, false, explain=Some(sid))
     }
     ["run", file, packets, .. rest] if !file.has_prefix("--") &&
       !packets.has_prefix("--") => {

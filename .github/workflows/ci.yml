@@ -44,6 +44,14 @@ jobs:
           moon run cmd/main -- run examples/demo.rules examples/packets.json --vars examples/vars.json --summary
           moon run cmd/main > "$RUNNER_TEMP/demo.jsonl"
           jq -se 'map(.alert.signature_id) == [1000001,1000002]' "$RUNNER_TEMP/demo.jsonl"
+      - name: Check buffer offsets, flow state and a failed byte comparison
+        run: |
+          moon run cmd/main -- check --coverage --vars examples/et-vars.json examples/offline.rules | jq -e '.compiled_rules == 4 and .rejected_rules == 0 and .syntax_errors == 0'
+          moon run cmd/main -- run examples/offline.rules examples/offline.json > "$RUNNER_TEMP/offline.jsonl"
+          jq -se 'map(.alert.signature_id) == [2000002,2000003,2000004] and .[0].moonids.matches[1].buffer == "http.response_body" and .[0].moonids.payload_matches == []' "$RUNNER_TEMP/offline.jsonl"
+          moon run cmd/main -- explain examples/offline.rules examples/offline.json --sid 2000003 > "$RUNNER_TEMP/steps.txt"
+          grep -F '[ok] payload #3 byte_jump cursor=6' "$RUNNER_TEMP/steps.txt"
+          grep -F '[fail] payload #2 byte_test cursor=2' "$RUNNER_TEMP/steps.txt"
       - name: Install Ubuntu Suricata for offline comparison
         run: |
           sudo apt-get update -qq -o Acquire::Retries=3
