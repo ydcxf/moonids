@@ -1,4 +1,7 @@
 import {
+  "moonbitlang/core/crypto/md5",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/encoding/hex",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
 }
