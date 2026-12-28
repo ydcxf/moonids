@@ -1,87 +1,156 @@
 # MoonIDS
 
-MoonIDS 是用 MoonBit 编写的离线 Suricata 7.0 规则检测引擎库。当前初验版已跑通基础规则解析、字节级预筛选、内容匹配与 EVE 风格 JSON Lines 告警，目标是完整兼容 Suricata 7.0.15 离线规则语义。
+[![MoonIDS CI](https://github.com/ydcxf/moonids/actions/workflows/ci.yml/badge.svg)](https://github.com/ydcxf/moonids/actions/workflows/ci.yml) [![Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-## 快速运行
+MoonIDS 是用 MoonBit 写的离线 Suricata 规则检查与匹配库。给它一份规则和一组报文，可以查出哪些规则编译失败、哪些 SID 命中了报文，以及匹配的是哪一段字节。命令行读取 JSON 或经典 PCAP，库接口可以直接接收上游解码的报文。
 
-安装 [MoonBit 工具链](https://www.moonbitlang.com/download) 后，在仓库根目录运行：
+例如请求行中出现 `/%62ooks/42`，规则在 `http.uri` 上看到的是 `/books/42`。想知道是原始内容、规范化结果还是相对偏移出了问题，可以用 `explain` 看每一步。
+
+## 安装和运行
+
+安装 [MoonBit 工具链](https://www.moonbitlang.com/download)，用 `moon version --all` 确认 `moonc` 至少为 `1.0.0-rc3`。当前可从源码运行，基础演示无需安装 Suricata 或 Python。
 
 ```sh
+git clone https://github.com/ydcxf/moonids.git
+cd moonids
+moon version --all
 moon update
-moon test --deny-warn
-moon run cmd/main
 moon run cmd/main -- check examples/demo.rules --vars examples/vars.json
-moon run cmd/main -- run examples/demo.rules examples/packets.json --vars examples/vars.json --summary
+moon run cmd/main
 ```
 
-演示会检查三条规则。三份合成报文中，HTTP 和 UDP 各产生一条告警，第三份 HTTP 报文不匹配。摘要中的区间按字节计数，从 0 开始，包含起点、排除终点。
+第一条检查输出 `3 parsed, 3 compiled, 0 diagnostics`。无参数演示用 [demo.rules](examples/demo.rules) 检查 [三份合成报文](examples/packets.json)，标准输出是两行 EVE 风格 JSON。HTTP 命中 SID `1000001`，UDP 命中 `1000002`，第三份报文无告警。
+
+## 看一次匹配是怎样发生的
+
+```sh
+moon run cmd/main -- run examples/offline.rules examples/offline.json --summary
+moon run cmd/main -- explain examples/offline.rules examples/offline.json --sid 2000003
+```
+
+[这组规则](examples/offline.rules) 和 [五份报文](examples/offline.json) 演示了三个不同的判断。
+
+| 报文 | 结果 |
+| --- | --- |
+| 1、2 | GET 请求静默设置 `book.request`。同一连接收到 `200` 且响应体含 `hello` 时才报 `2000002`，随后清除标志 |
+| 3、4 | 两个 UDP 样本都以 `MB` 开头。第三个字节分别为 `03` 和 `02`，只有前者通过检查，报 `2000003` |
+| 5 | `dns.query` 中的 `books.test` 命中 `2000004` |
+
+下面节选 `explain` 对第 3、4 份报文的输出。第 3 份报文跳过长度字节及三字节数据后，在偏移 6 找到了 `!`。
 
 ```text
-sid 1000001 rev 1 TCP 192.0.2.10 -> 198.51.100.20 Demo report request [0,13) {47 45 54 20 2f 72 65 70 6f 72 74 73 20} [53,57) {44 45 4d 4f}
-sid 1000002 rev 1 UDP 192.0.2.10 -> 198.51.100.20 Demo binary marker [0,6) {00 ff 64 65 6d 6f}
+packet 3 sid 2000003 2026-01-01T00:00:02Z
+  [ok] protocol
+  [ok] ip
+  [ok] port
+  [ok] payload #1 content [0,2)
+  [ok] payload #2 byte_test cursor=2
+  [ok] payload #3 byte_jump cursor=6
+  [ok] payload #4 content [6,7)
+  [alert] sid 2000003
+packet 4 sid 2000003 2026-01-01T00:00:03Z
+  [ok] protocol
+  [ok] ip
+  [ok] port
+  [ok] payload #1 content [0,2)
+  [fail] payload #2 byte_test cursor=2
 ```
 
-省略 `--summary` 时，每条告警为一行 JSON。标准告警字段包括 `event_type`、`proto` 和 `alert.signature_id`，MoonIDS 将命中区间放进 `moonids.payload_matches`。报文文件是已解码报文组成的 JSON 数组，见 [examples/packets.json](examples/packets.json)。每条报文使用 `payload_text` 或 `payload_hex` 提供负载。变量文件见 [examples/vars.json](examples/vars.json)，`ips` 和 `ports` 使用独立的变量命名空间。
+去掉 `--summary` 得到 JSON Lines。`alert.signature_id` 是 SID，`moonids.matches` 中的 `buffer` 和 `instance` 标明数据来源。区间 `[start,end)` 从 0 开始按字节计算，包含起点、排除终点。`moonids.payload_matches` 只放原始负载区间。规范化 URI 的偏移不能直接用来切原包。
 
-`check` 和 `run` 默认会因不支持的规则退出。显式传入 `--skip-unsupported` 会报告并整条跳过这些规则，语法错误、重复 SID 和已支持规则的编译错误仍会返回失败。可使用 `check --inventory` 单独统计语法与关键字，用于检查公开规则文件里的词汇覆盖，无需先配置规则变量。
+### 自己的规则和报文
 
 ```sh
-moon run cmd/main -- check --inventory /path/to/sample.rules
+moon run cmd/main -- check --inventory examples/offline.rules
+moon run cmd/main -- check --coverage --vars examples/et-vars.json examples/demo.rules examples/offline.rules
+moon run cmd/main -- run examples/demo.rules examples/packets.json --vars examples/vars.json --summary
+moon run cmd/main -- --help
 ```
 
-## 库用法
+- `check` 严格检查规则。`--inventory` 只统计语法和关键字，`--coverage` 还用指定变量逐文件编译并分类。这两个统计模式在语法错误时返回失败。要把编译错误和未支持规则也作为 CI 失败条件，用普通 `check`。
+- `run` 和 `explain` 支持将 JSON 文件换成 `.pcap`。JSON 输入是报文数组，`payload_text` 和 `payload_hex` 二选一。允许补充 `to_server`、`established`、`ttl`、`tcp_flags` 和 ICMP 字段。规则变量格式见 [vars.json](examples/vars.json)。
+- 普通 `check`、`run`、`explain` 遇到未支持特性会失败。显式加 `--skip-unsupported` 会报告并跳过整条相关规则。语法错误、重复 SID 和受支持选项的编译错误仍会阻止执行。诊断写入标准错误。
+
+只想试 PCAP 时，可以用 Python 3 在仓库外的新目录生成无害数据，再回放合并文件。
+
+```sh
+python3 tools/differential.py --generate-only --out ../moonids-fixtures
+moon run cmd/main -- run ../moonids-fixtures/cases.rules ../moonids-fixtures/all.pcap --summary
+```
+
+## 在 MoonBit 里使用
+
+[本地模块接入步骤](docs/local-module.md) 演示如何用 `moon.work` 从另一个项目导入 `ydcxf/moonids`。下面的例子在 `moon test` 中实际运行。
 
 ```mbt check
 ///|
-test "编译规则并检查合成报文" {
+test "在规范化 URI 上报告局部字节区间" {
   let rules = @moonids.load(
-    "alert tcp any any -> any 80 (msg:\"Demo\"; content:\"hello\"; nocase; sid:1; rev:1;)",
+    "alert http any any -> any 80 (http.uri; content:\"/books\"; startswith; sid:7;)",
     @moonids.Variables::empty(),
   )
-  guard rules.engine is Some(engine) else { fail("invalid rules") }
+  guard rules.engine is Some(engine) else { fail("rule loading failed") }
   let packet : @moonids.Packet = {
-    timestamp: "2026-01-01T00:00:00.000000+0000",
+    timestamp: "2026-01-01T00:00:00Z",
     protocol: Tcp,
     src_ip: "192.0.2.10",
-    src_port: Some(53001),
+    src_port: Some(50001),
     dest_ip: "198.51.100.20",
     dest_port: Some(80),
-    payload: b"HELLO",
+    payload: b"GET /%62ooks/42 HTTP/1.1\r\nHost: books.test\r\n\r\n",
   }
-  let alerts = engine.inspect(packet)
-  assert_eq(alerts[0].sid, 1)
-  assert_eq(alerts[0].matches, [{ start: 0, end: 5, }])
+  let event = packet.decode()
+  assert_eq(event.buffer("http.uri.raw"), Some(b"/%62ooks/42"))
+  guard engine.inspect_event(event) is [hit] else { fail("expected one alert") }
+  assert_eq(hit.alert.sid, 7U)
+  assert_eq(hit.buffers, ["http.uri"])
+  assert_eq(hit.alert.matches, [{ start: 0, end: 6, }])
+  assert_true(engine.limited_sids().is_empty())
 }
 ```
 
-## 初验支持范围
+需要流状态时按报文顺序复用 `engine`，换一份独立样本时调用 `clear_flows()`。`inspect(packet)` 直接返回告警，`inspect_event(event)` 还返回动作、缓冲区和实例编号。`read_pcap(bytes)` 返回解码事件和跳过帧数。
 
-| 层 | 支持范围 |
+## 已实现的规则与边界
+
+| 层 | 常用关键字和能力 |
 | --- | --- |
-| 规则头 | `alert`，`ip` / `tcp` / `udp` / `icmp` / `icmpv6`，`->` 和 `<>`，IPv4 与 IPv6 地址和 CIDR，端口范围、列表、排除项和 `$VAR` |
-| 规则选项 | 正向 `content`，内嵌十六进制，ASCII `nocase`，`offset` / `depth`、`distance` / `within`，无参数 `fast_pattern` |
-| 规则元数据 | `sid` / `gid` / `rev` / `msg` / `classtype` / `priority`；`metadata` 和 `reference` 可解析，作为附加说明 |
-| 扫描与告警 | Aho-Corasick 按原始字节为候选规则预筛选，之后检查规则头和所有内容条件。无内容规则按规则头单独匹配。一次命中输出一条告警 |
+| 规则头 | `alert`、`pass`、`drop`、`reject`，IP、TCP、UDP、ICMP、HTTP、DNS、TLS，IPv4 / IPv6、CIDR、端口列表、变量、双向匹配 |
+| 匹配 | 字节级 Aho–Corasick 预筛选，`content` 与否定、`nocase`、`fast_pattern`、`offset`、`depth`、`distance`、`within`、`startswith`、`endswith`、`pcre` |
+| 二进制和字段 | `byte_test`、`byte_jump`、`byte_extract`、`byte_math`、`isdataat`、`bsize`、`dsize`、`urilen`、`ttl`、`flags`、ICMP 字段 |
+| 应用数据 | `http.method`、`http.uri`、`http.uri.raw`、`http.header`、`http.user_agent`、`http.request_body`、`http.stat_code`、`http.response_body`、`dns.query`、`tls.sni`、证书与 JA3 / JA3S / JA4 字段、旧版 HTTP 写法、缓冲区转换 |
+| 跨包与扩展 | `flow`、`flowbits`、`threshold`、`detection_filter`。库接口支持自定义缓冲区和只读 `dataset` / `datarep` 回调 |
 
-当前初验输入为单个已解码报文及其负载。
+[完整清单与兼容性说明](docs/compatibility.md) 列出了支持的参数、上限和已知差异。内置 PCAP 解码器处理完整 IPv4 数据包，HTTP、DNS 和 TLS 握手需要能在当前输入中解出。项目不抓取网卡数据，不做在线阻断、完整 TCP 重组或 TLS 解密。字节正则有执行预算，只实现 PCRE2 的部分语义。未支持的例子包括 `stream_size`、`xbits`、SMTP 和 SMB。
 
-## 终验目标与后续计划（Suricata 7.0.15 离线规则语义）
+## 测试与实测数据
 
-MoonIDS 以 **Suricata 7.0.15** 规则文档为语义基准，以完整兼容 Suricata 7.0.15 离线规则语义为目标。终验阶段将在 CI 中接入 Ubuntu 24.04 官方 `suricata` 7.0 套件，构造不少于 250 组合成测试场景与 `suricata -r` 离线回放结果逐条对照，以语义完全一致为目标并记录所有边界情况：
+```sh
+moon check --deny-warn
+moon test --deny-warn
+moon fmt --check
+moon info
+moon build --target wasm --release
+python3 tools/test_cli.py
+python3 tools/test_et_coverage.py
+```
 
-- **规则头与内容**：`alert`/`pass`/`drop`/`reject` 动作（含 `pass` 优先）、`http`/`dns`/`tls` 协议头、否定 `!content`、带 `offset,length` 与 `only` 的 `fast_pattern`、`startswith`/`endswith`/`bsize`/`dsize`/`rawbytes`，以及 `ttl`/`flags`/`itype`/`icode`/`icmp_id`/`icmp_seq`/`urilen`。
-- **应用层缓冲区与扩展接口**：HTTP（`http.method`/`http.uri`/`http.uri.raw`/`http.host`/`http.host.raw`/`http.header`/`http.header_names`/`http.user_agent`/`http.cookie`/`http.request_body`/`http.stat_code`/`http.stat_msg`/`http.response_body`/`http.content_type`/`http.protocol` 及旧版 `http_*` 修饰符映射）、DNS（`dns.query`）和 TLS（`tls.sni`/`tls.cert_subject`/`tls.cert_issuer`/`tls.cert_fingerprint` 及 JA3/JA4）；引擎侧同时预留通用自定义缓冲区和 `dataset`/`datarep` 查询回调。
-- **字节算子**：完整实现 `byte_test`、`byte_jump`、`byte_extract`、`byte_math` 和 `isdataat`（大端/小端、有符号/无符号、`relative`、位掩码、`string` 解析与偏移参数）。
-- **完整 PCRE2 语义**：支持 `pcre:"[!]/pattern/flags"`、常规正则语法、Suricata 标志位 `i`/`s`/`m`/`x`/`R`/`B` 与全部旧版 HTTP 缓冲区标志（`U`/`I`/`H`/`D`/`M`/`C`/`P`/`V`/`W`/`S`/`Y`），同时实现 Suricata 有效规则使用的 PCRE2 扩展语法（前后向环视断言 `(?=...)`/`(?!...)`/`(?<=...)`/`(?<!...)`、反向引用 `\1` 及命名引用、原子组/占有量词、递归 `(?R)` 与条件子模式）。防回溯放大采用与 Suricata 一致的步数和递归深度上限（`match-limit` / `match-limit-recursion`），超限时安全中止。
-- **流状态**：支持离线多报文流上下文中的 `flow`（方向与连接状态标志）及 `flowbits`（`set`/`unset`/`toggle`/`isset`/`isnotset`/`noalert`）。
-- **架构分层与后续待完善项**：网卡抓包驱动、在线阻断、完整 TCP 流重组和实时 TLS 解密由上游抓包或解码工具负责，不内置于离线规则库中。SMB/SSH/FTP 等其他协议的内置命令行解包器，以及 GeoIP、文件提取、`lua` 等依赖外部数据库或脚本运行时的关键字不是永久排除：规则解析器与 AST 照常读入，引擎保留通用缓冲区和数据提供接口，在终验完成上述核心能力后的后续版本中继续补齐。
+[GitHub Actions](.github/workflows/ci.yml) 还检查生成的公共接口、README 同步、Native 构建与测试，运行 CLI 示例、Suricata 对照和性能基准。基准运行记录见 [6d96de5 的 CI 日志](https://github.com/ydcxf/moonids/actions/runs/52315180348)，命令、样本和批次耗时见[复核指南](docs/verification.md)。
 
-EVE 输出使用规则给定的 `classtype`，优先级缺省为 3。
+- **规则检查** 本地 ET Open 快照共 52 个文件，53,268 条活跃规则全部解析，52,560 条编译成功（98.67%），707 条含未支持特性，1 条因选项分隔不明确被拒。编译成功不保证与 Suricata 的检测结果相同。
+- **告警对照** 主测试用 62 条自制规则回放 696 组场景、5,172 帧，得到 423 条告警。另有 12 组 Host 测试、24 条告警。场景、SID、次数和顺序均一致。CI 分别跑了 Native 和 Wasm，本地另用 Suricata 7.0.15 复核。
 
-## 验证与规范
+| 后端 | 载入并编译 1,000 条规则 | 扫描 128 字节 HTTP 请求 | CLI 体积 |
+| --- | ---: | ---: | ---: |
+| Native | 8.9 ms | 230,414 包/秒 | 未测 |
+| Wasm | 24.2 ms | 106,157 包/秒 | 329,990 字节 |
 
-CI 运行严格检查、测试、格式检查、生成的包接口核对、Wasm 构建和 CLI 演示。测试覆盖二进制负载、IPv6、相对窗口、错误定位和 50 条规则中精确匹配一条模拟 HTTP 请求的场景。
+基准环境为 Ubuntu 24.04、AMD EPYC 9V74。每批 50,000 个合成请求，命中率 25%，取预热后 5 批中位数。这是固定路由规则的结果，未计文件读写和 JSON 输出。
 
-规范参考 [Suricata 7 规则格式](https://docs.suricata.io/en/suricata-7.0.15/rules/intro.html)、[负载关键字](https://docs.suricata.io/en/suricata-7.0.15/rules/payload-keywords.html) 和 [EVE 告警格式](https://docs.suricata.io/en/suricata-7.0.15/output/eve/eve-json-format.html)。公开 [ET Open](https://rules.emergingthreats.net/open/suricata-7.0/rules/) 文件用于本地语法与关键字抽检。仓库中的规则与报文示例均为自制合成数据。
+## 许可证与参考
 
-源代码采用 [Apache-2.0](LICENSE) 许可证。
+MoonIDS 的源代码和自制示例使用 [Apache-2.0](LICENSE)。引擎用 MoonBit 实现，CLI 通过 [moonbitlang/x](https://github.com/moonbitlang/x) 的 `fs` 读文件。Python 只用于构造测试输入、调起命令和核对结果。运行库无需链接 Suricata、libpcap 或 PCRE2。
+
+- 规则语义参考 Suricata 7.0.15 的[规则格式](https://docs.suricata.io/en/suricata-7.0.15/rules/intro.html)、[负载关键字](https://docs.suricata.io/en/suricata-7.0.15/rules/payload-keywords.html)、[HTTP](https://docs.suricata.io/en/suricata-7.0.15/rules/http-keywords.html)、[TLS](https://docs.suricata.io/en/suricata-7.0.15/rules/tls-keywords.html)、[流状态](https://docs.suricata.io/en/suricata-7.0.15/rules/flow-keywords.html)、[阈值](https://docs.suricata.io/en/suricata-7.0.15/rules/thresholding.html)和 [EVE JSON](https://docs.suricata.io/en/suricata-7.0.15/output/eve/eve-json-format.html)。对照时单独调用系统安装的 Suricata。
+- 字节正则和握手标识分别参考 [PCRE2 语法](https://www.pcre.org/current/doc/html/pcre2pattern.html)、[JA3 / JA3S](https://github.com/salesforce/ja3) 和 [JA4 技术说明](https://github.com/FoxIO-LLC/ja4/blob/main/technical_details/JA4.md)。
+- [ET Open](https://rules.emergingthreats.net/open/suricata-7.0/emerging.rules.tar.gz) 只用于外部规则统计。不同 SID 范围的许可证不同，包含 GPLv2、BSD 和 ET Pro 对应条款，使用时以原包 `rules/LICENSE` 为准。仓库不附带第三方规则文件、真实流量或第三方引擎源码。

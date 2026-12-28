@@ -8,7 +8,7 @@ repository = "https://github.com/ydcxf/moonids"
 
 license = "Apache-2.0"
 
-description = "An offline Suricata rule parser and payload matcher written in MoonBit."
+description = "Offline Suricata rule checking, PCAP replay and explainable byte-level matching in MoonBit."
 
 import {
   "moonbitlang/x@0.5.10",
