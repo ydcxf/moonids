@@ -68,7 +68,7 @@ moon run .
 
 ```text
 import {
-  "ydcxf/moonids@0.2.0",
+  "ydcxf/moonids@0.2.1",
 }
 ```
 

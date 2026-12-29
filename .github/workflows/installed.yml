@@ -6,7 +6,7 @@ on:
         description: Expected version resolved by moon add
         type: string
         required: true
-        default: '0.2.0'
+        default: '0.2.1'
 permissions: {}
 jobs:
   consumer:
