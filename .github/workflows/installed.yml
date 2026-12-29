@@ -1,0 +1,84 @@
+name: Verify public Mooncakes install
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Expected version resolved by moon add
+        type: string
+        required: true
+        default: '0.2.0'
+permissions: {}
+jobs:
+  consumer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      # Deliberately omit checkout. Only the public package can provide MoonIDS.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install the toolchain on a fresh runner
+        run: |
+          curl -fsSL --retry 3 https://cli.moonbitlang.com/install/unix.sh -o "$RUNNER_TEMP/install.sh"
+          bash "$RUNNER_TEMP/install.sh"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Create the standalone example from docs/local-module.md
+        run: |
+          mkdir "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          cat > moon.mod <<'END'
+          name = "sample/consumer"
+
+          version = "0.1.0"
+          END
+          cat > moon.pkg <<'END'
+          import {
+            "ydcxf/moonids",
+          }
+
+          pkgtype(kind: "executable")
+          END
+          cat > main.mbt <<'END'
+          ///|
+          fn main {
+            let loaded = @moonids.load(
+              "alert tcp any any -> any 80 (http.uri; content:\"/books\"; sid:7;)",
+              @moonids.Variables::empty(),
+            )
+            guard loaded.engine is Some(engine) else { abort("rule loading failed") }
+            let p : @moonids.Packet = {
+              timestamp: "2026-01-01T00:00:00Z",
+              protocol: Tcp,
+              src_ip: "192.0.2.10",
+              src_port: Some(50001),
+              dest_ip: "198.51.100.20",
+              dest_port: Some(80),
+              payload: b"GET /%62ooks HTTP/1.1\r\nHost: books.test\r\n\r\n",
+            }
+            let results = engine.inspect_event(p.decode()) catch { _ => abort("bad packet") }
+            for finding in results {
+              println(finding.alert.sid)
+            }
+          }
+          END
+      - name: Resolve the unpinned public dependency without a Mooncakes login
+        env:
+          EXPECTED: ${{ inputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/consumer"
+          test ! -e .mooncakes
+          test ! -e "$HOME/.moon/credentials.json"
+          moon version --all
+          moon whoami 2>&1 | grep -F 'Not logged in'
+          moon add ydcxf/moonids
+          grep -F "\"ydcxf/moonids@$EXPECTED\"" moon.mod
+          test -f .mooncakes/ydcxf/moonids/moon.mod
+      - name: Check normalized HTTP alerts on the four installed backends
+        run: |
+          cd "$RUNNER_TEMP/consumer"
+          for target in native wasm wasm-gc js; do
+            moon check --target "$target" --deny-warn
+            sid=$(moon run . --target "$target" --release)
+            printf '%s returned SID %s\n' "$target" "$sid"
+            test "$sid" = 7
+          done
