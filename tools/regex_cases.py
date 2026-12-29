@@ -37,6 +37,7 @@ def add_cases(c):
         ("relative_link", r'pcre:"/^(Book)-\g{-1}$/";', [b"Book-Book"], [b"Book-List"]),
         ("named_options", r'pcre:"/^(?i:book)(?-i:A)$/";', [b"BookA"], [b"Booka"]),
         ("linebreak", r'pcre:"/^Book\R7$/";', [b"Book\r\n7"], [b"Book7"]),
+        ("atomic_accept", r'pcre:"/^(?>Book(*ACCEPT))Z$/";', [b"Book"], [b"List"]),
     ]
     for i, (title, options, pos, neg) in enumerate(cases):
         port, sid = 9550 + i, 930001 + i
