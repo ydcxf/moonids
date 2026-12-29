@@ -2,6 +2,7 @@
 priv enum Part {
   Interval(Int32, Int32)
   Special(Char)
+  Combine(Char, CharSet, CharSet)
   Posix(PosixClass, Bool)
   Property(Array[Int32], Bool)
 }
@@ -33,6 +34,13 @@ fn Part::accept(self : Part, b : Int32, flags : Int32) -> Bool {
     Interval(lo, hi) => b >= lo && b <= hi
     Property(spans, neg) => in_set(spans, b) != neg
     Posix(kind, neg) => unicode_posix(kind, b, flags) != neg
+    Combine(op, left, right) =>
+      match op {
+        '&' => left.matches(b) && right.matches(b)
+        '-' => left.matches(b) && !right.matches(b)
+        '^' => left.matches(b) != right.matches(b)
+        _ => left.matches(b) || right.matches(b)
+      }
     Special(ch) => {
       let lower = fold(ch.to_int())
       let yes = match lower {
@@ -143,16 +151,19 @@ fn Parser::escaped_part(self : Parser, c : Char) -> Part raise RegexError {
           first
         }
       }
-    '0' => {
-      let mut value = 0
-      for _ in 0..<2 {
-        if self.peek() is Some('0'..<='7') {
-          value = value * 8 + self.take().to_int() - 48
-        } else {
-          break
-        }
+    '0'..<='7' => self.octal(c, false)
+    '8' | '9' => c.to_int()
+    'o' => {
+      self.expect('{')
+      self.gap()
+      self.octal(self.take(), true)
+    }
+    'c' => {
+      let value = self.take().to_int()
+      if value < 32 || value > 126 {
+        raise Syntax(self.pos, "expected printable ASCII")
       }
-      value
+      (if value is (97..<=122) { value - 32 } else { value }) ^ 64
     }
     'a' => 7
     'b' => 8
@@ -161,7 +172,7 @@ fn Parser::escaped_part(self : Parser, c : Char) -> Part raise RegexError {
     't' => 9
     'r' => 13
     'n' => 10
-    'a'..<='z' | 'A'..<='Z' | '0'..<='9' =>
+    'a'..<='z' | 'A'..<='Z' =>
       raise Unsupported(self.pos, "unknown escape '\\\{c}'")
     _ => c.to_int()
   }
@@ -194,15 +205,31 @@ fn Parser::char_set(self : Parser) -> Expr raise RegexError {
   }
   self.pos = begin
   let parts = []
+  self.class_gap()
   let neg = self.eat('^')
-  while self.peek() is Some(c) {
+  while true {
+    self.class_gap()
+    guard self.peek() is Some(c) else { break }
+    if c == '\\' && self.chars.get(self.pos + 1) == Some('Q') {
+      self.pos += 2
+      while self.peek() is Some(_) {
+        let k = self.take()
+        if k == '\\' && self.eat('E') {
+          break
+        }
+        parts.push(Interval(k.to_int(), k.to_int()))
+      }
+      continue
+    }
     if c == ']' && !parts.is_empty() {
       self.pos += 1
       return Atom({ parts, neg, flags: self.flags, })
     }
     let item = self.class_item()
+    self.class_gap()
     if self.peek() == Some('-') && self.chars.get(self.pos + 1) != Some(']') {
       self.pos += 1
+      self.class_gap()
       let last = self.class_item()
       guard item is Interval(a, _) && last is Interval(b, _) && a <= b else {
         raise Syntax(self.pos, "invalid class range")

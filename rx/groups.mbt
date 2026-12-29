@@ -74,6 +74,14 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
     capture = false
     match self.take() {
       ':' => ()
+      '[' => {
+        self.flags = self.flags | EXTENDED_MORE
+        let set = self.set_expr(depth, 0)
+        self.expect(']')
+        self.expect(')')
+        self.flags = saved
+        return Atom(set)
+      }
       '|' => reset = true
       '#' => {
         while self.take() != ')' {

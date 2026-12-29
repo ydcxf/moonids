@@ -171,20 +171,18 @@ fn Parser::escape(self : Parser) -> Expr raise RegexError {
     'A' | 'z' | 'Z' | 'b' | 'B' | 'G' => Anchor(c, self.flags)
     '1'..<='9' => {
       self.pos -= 1
-      self.link(self.number().to_string())
+      let start = self.pos
+      let n = self.number()
+      if n >= 10 && n > self.slots && c <= '7' {
+        self.pos = start + 1
+        let code = self.octal(c, false)
+        Atom({ parts: [Interval(code, code)], neg: false, flags: self.flags, })
+      } else {
+        self.link(n.to_string())
+      }
     }
     'k' | 'g' => self.group_escape(c)
-    'Q' => {
-      let terms = []
-      while self.peek() is Some(_) {
-        let ch = self.take()
-        if ch == '\\' && self.eat('E') {
-          break
-        }
-        terms.push(self.literal(ch))
-      }
-      Sequence(terms)
-    }
+    'E' => Sequence([])
     _ => Atom({ parts: [self.escaped_part(c)], neg: false, flags: self.flags, })
   }
 }
@@ -224,23 +222,9 @@ fn Parser::quantify(self : Parser, expr : Expr) -> Expr raise RegexError {
       self.pos += 1
       (0, 1)
     }
-    Some('{') if self.chars.get(self.pos + 1) is Some('0'..<='9') => {
-      self.pos += 1
-      let low = self.number()
-      let high = if self.eat(',') {
-        if self.peek() == Some('}') {
-          2147483647
-        } else {
-          self.number()
-        }
-      } else {
-        low
-      }
-      self.expect('}')
-      if high < low {
-        raise Syntax(self.pos, "reversed repeat interval")
-      }
-      (low, high)
+    Some('{') => {
+      guard self.interval_count() is Some(bounds) else { return expr }
+      bounds
     }
     _ => return expr
   }
@@ -262,8 +246,23 @@ fn Parser::sequence(self : Parser, depth : Int32) -> Expr raise RegexError {
   let terms = []
   self.space()
   while self.peek() is Some(ch) && !(ch is (')' | '|')) {
-    let atom = self.atom(depth)
-    terms.push(self.quantify(atom))
+    if ch == '\\' && self.chars.get(self.pos + 1) == Some('Q') {
+      self.pos += 2
+      let start = terms.length()
+      while self.peek() is Some(_) {
+        let k = self.take()
+        if k == '\\' && self.eat('E') {
+          break
+        }
+        terms.push(self.literal(k))
+      }
+      if terms.length() > start && terms.pop() is Some(last) {
+        terms.push(self.quantify(last))
+      }
+    } else {
+      let atom = self.atom(depth)
+      terms.push(self.quantify(atom))
+    }
     self.space()
   }
   match terms {
