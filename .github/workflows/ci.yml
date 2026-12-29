@@ -65,6 +65,14 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Build and exercise the browser Wasm module
+        run: |
+          python3 tools/build_site.py
+          node tools/test_web.mjs
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        with:
+          path: _build/site
       - name: Compare ordered capture alerts on all four CLI targets
         run: |
           python3 tools/differential.py --target native
@@ -121,3 +129,22 @@ jobs:
           for target in wasm native; do
             python3 tools/differential.py --target "$target" --suricata "$PREFIX/bin/suricata" --config "$PREFIX/etc/suricata/suricata.yaml"
           done
+
+  pages:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [verify, pinned]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Publish the tested offline playground
+        id: deploy
+        uses: actions/deploy-pages@v4
