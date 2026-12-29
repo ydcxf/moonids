@@ -78,13 +78,13 @@ fn read_events(path : String) -> Array[@moonids.Event] raise {
   if path.to_lower().has_suffix(".pcap") ||
     path.to_lower().has_suffix(".cap") ||
     path.to_lower().has_suffix(".pcapng") {
-    let data = @fs.read_file(path)
+    let data = @fs.read_file_to_bytes(path)
     let capture = @moonids.read_pcap(data) catch {
       @packet.BadCapture(pos, message) =>
         raise InvalidInput("\{path} byte \{pos}: \{message}")
     }
     if capture.skipped > 0 {
-      eprintln(
+      diagnostic(
         "\{path}: skipped \{capture.skipped} unsupported or incomplete frames",
       )
     }

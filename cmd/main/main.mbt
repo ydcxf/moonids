@@ -1,11 +1,26 @@
 ///|
+/// The Wasm-GC runtime currently routes stderr to stdout. Keep JSONL
+/// machine-readable there, including warnings on otherwise valid captures.
+#cfg(target="wasm-gc")
+fn diagnostic(message : String) -> Unit {
+  let row : Json = { "event_type": "diagnostic", "message": Json(message) }
+  println(row.stringify())
+}
+
+///|
+#cfg(not(target="wasm-gc"))
+fn diagnostic(message : String) -> Unit {
+  eprintln(message)
+}
+
+///|
 fn print_issue(path : String, issue : @moonids.Issue) -> Unit {
   let level = match issue.level {
     Error => "error"
     Unsupported => "unsupported"
     Warning => "warning"
   }
-  eprintln(
+  diagnostic(
     "\{path}:\{issue.location.line}:\{issue.location.column}: \{level}: \{issue.message}",
   )
 }
@@ -46,7 +61,7 @@ fn inventory(
     }
     errors += stats.syntax_errors.length()
     for issue in stats.syntax_errors {
-      eprintln(
+      diagnostic(
         "\{path}:\{issue.location.line}:\{issue.location.column}: error: \{issue.message}",
       )
     }
@@ -115,7 +130,7 @@ fn run(
     alerts.push(engine.inspect_event(event))
     let limits = engine.limited_sids()
     if !limits.is_empty() {
-      eprintln("packet \{i+1} exceeded the match limit for sid \{limits[0]}")
+      diagnostic("packet \{i+1} exceeded the match limit for sid \{limits[0]}")
       return 1
     }
   }
@@ -133,19 +148,19 @@ fn run(
 
 ///|
 fn usage() -> Unit {
-  eprintln("Usage:")
-  eprintln(
+  diagnostic("Usage:")
+  diagnostic(
     "  moon run cmd/main -- explain <rules> <packets.json|capture.pcap> --sid <id> [--vars <json>] [--skip-unsupported]",
   )
-  eprintln("  moon run cmd/main")
-  eprintln(
+  diagnostic("  moon run cmd/main")
+  diagnostic(
     "  moon run cmd/main -- check <rules> [--vars <json>] [--skip-unsupported]",
   )
-  eprintln("  moon run cmd/main -- check --inventory <rules>...")
-  eprintln(
+  diagnostic("  moon run cmd/main -- check --inventory <rules>...")
+  diagnostic(
     "  moon run cmd/main -- check --coverage --vars <profile.json> <rules>...",
   )
-  eprintln(
+  diagnostic(
     "  moon run cmd/main -- run <rules> <packets.json|capture.pcap> [--vars <json>] [--skip-unsupported] [--summary]",
   )
 }
@@ -229,23 +244,37 @@ fn execute(args : ArrayView[String]) -> Int32 raise {
 }
 
 ///|
-fn main {
+#cfg(target="js")
+fn cli_args() -> ArrayView[String] {
+  // Node reserves both the interpreter and the script path.
   let args = @env.args()
-  let status = execute(args[1:]) catch {
+  args[args.length().min(2):]
+}
+
+///|
+#cfg(not(target="js"))
+fn cli_args() -> ArrayView[String] {
+  let args = @env.args()
+  args[args.length().min(1):]
+}
+
+///|
+fn main {
+  let status = execute(cli_args()) catch {
     InvalidInput(message) => {
-      eprintln("moonids: \{message}")
+      diagnostic("moonids: \{message}")
       2
     }
     @rules.Invalid(_, message) => {
-      eprintln("moonids: \{message}")
+      diagnostic("moonids: \{message}")
       1
     }
     @fs.IOError(message) => {
-      eprintln("moonids: \{message}")
+      diagnostic("moonids: \{message}")
       1
     }
     error => {
-      eprintln("moonids: \{error}")
+      diagnostic("moonids: \{error}")
       1
     }
   }

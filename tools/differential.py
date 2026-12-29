@@ -446,7 +446,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suricata", default="suricata")
     parser.add_argument("--config", type=Path, default=Path("/etc/suricata/suricata.yaml"))
-    parser.add_argument("--target", choices=["native", "wasm"], default="wasm")
+    parser.add_argument("--target", choices=["native", "wasm", "wasm-gc", "js"], default="wasm")
     parser.add_argument("--out", type=Path, help="Keep fixtures in a new directory outside the checkout")
     parser.add_argument("--generate-only", action="store_true",
                         help="Write synthetic fixtures without invoking either engine (requires --out)")

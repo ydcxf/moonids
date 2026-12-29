@@ -62,10 +62,18 @@ jobs:
           sudo systemctl mask --runtime suricata.service
           sudo apt-get install -y --no-install-recommends suricata
           suricata -V | grep -E 'version 7\.0\.'
-      - name: Compare synthetic PCAP alerts in order on Native and Wasm
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Compare ordered capture alerts on all four CLI targets
         run: |
           python3 tools/differential.py --target native
           python3 tools/differential.py --target wasm
+          for target in js wasm-gc; do
+            moon test --target "$target" --deny-warn
+            moon run cmd/main --target "$target" --release -- check examples/demo.rules --vars examples/vars.json | grep -F '3 parsed, 3 compiled, 0 diagnostics'
+            python3 tools/differential.py --target "$target"
+          done
       - name: Measure release performance without a timing threshold
         run: |
           lscpu | grep -E 'Model name|Architecture'
