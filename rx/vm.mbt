@@ -18,6 +18,7 @@ priv struct Pending {
 ///|
 priv struct Frame {
   at : Int32
+  reported : Int32?
   todo : Pending?
   captures : Array[(Int32, Int32)?]
   depth : Int32
@@ -26,6 +27,7 @@ priv struct Frame {
 ///|
 priv struct Machine {
   data : BytesView
+  modes : Modes
   utf : Bool
   groups : Map[String, Expr]
   start : Int32
@@ -47,35 +49,6 @@ fn Machine::tick(self : Machine) -> Unit raise RegexError {
 }
 
 ///|
-fn Machine::anchor(
-  self : Machine,
-  at : Int32,
-  ch : Char,
-  flags : Int32,
-) -> Bool {
-  let n = self.data.length()
-  let before_newline = at == n - 1 && self.data.get(at) == Some(b'\n')
-  let multiline = (flags & 4) != 0
-  match ch {
-    'A' => at == 0
-    'G' => at == self.start
-    '^' =>
-      at == 0 || (multiline && at < n && self.data.get(at - 1) == Some(b'\n'))
-    '$' =>
-      at == n ||
-      (multiline && self.data.get(at) == Some(b'\n')) ||
-      ((flags & 32) == 0 && before_newline)
-    'z' => at == n
-    'Z' => at == n || before_newline
-    '<' => !self.is_word(self.previous(at), flags) && self.is_word(at, flags)
-    '>' => self.is_word(self.previous(at), flags) && !self.is_word(at, flags)
-    _ =>
-      (self.is_word(self.previous(at), flags) != self.is_word(at, flags)) ==
-      (ch == 'b')
-  }
-}
-
-///|
 fn Machine::run(
   self : Machine,
   expr : Expr,
@@ -84,15 +57,34 @@ fn Machine::run(
   depth : Int32,
 ) -> Frame? raise RegexError {
   let work : Array[Frame] = [
-    { at: start, todo: push(Evaluate(expr), None), captures: initial, depth, },
+    {
+      at: start,
+      reported: None,
+      todo: push(Evaluate(expr), None),
+      captures: initial,
+      depth,
+    },
   ]
   while work.pop() is Some(frame) {
     self.tick()
-    if frame.depth > self.depth_limit || work.length() > 16384 {
+    if frame.depth > self.depth_limit ||
+      work.length() > 16384 ||
+      (work.length() + 1) / 16 >= self.modes.heap {
       raise Limit
     }
-    guard frame.todo is Some({ task, tail, }) else { return Some(frame) }
+    guard frame.todo is Some({ task, tail, }) else {
+      if depth == 0 &&
+        frame.at == start &&
+        (
+          self.modes.nonempty ||
+          (self.modes.nonempty_at_start && start == self.start)
+        ) {
+        continue
+      }
+      return Some(frame)
+    }
     let mut at = frame.at
+    let mut reported = frame.reported
     let mut todo = tail
     let mut captures = frame.captures
     let mut level = frame.depth
@@ -115,6 +107,27 @@ fn Machine::run(
         }
       Evaluate(e) =>
         match e {
+          Dot => {
+            if at >= self.data.length() || self.newline(at) > 0 {
+              continue
+            }
+            at = self.point(at).1
+          }
+          ResetStart => reported = Some(at)
+          LineBreak => {
+            let count = self.newline(at, bsr=true)
+            if count == 0 {
+              continue
+            }
+            at += count
+          }
+          Grapheme => {
+            let next = self.cluster(at)
+            if at == next {
+              continue
+            }
+            at = next
+          }
           UnitByte => {
             if at >= self.data.length() {
               continue
@@ -182,6 +195,9 @@ fn Machine::run(
             guard self.run(body, at, captures, level + 1) is Some(r) else {
               continue
             }
+            if r.reported is Some(_) {
+              reported = r.reported
+            }
             at = r.at
             captures = r.captures
           }
@@ -233,7 +249,7 @@ fn Machine::run(
             }
         }
     }
-    work.push({ at, todo, captures, depth: level, })
+    work.push({ at, reported, todo, captures, depth: level, })
   }
   None
 }
@@ -266,13 +282,15 @@ pub fn Pattern::search_counted(
       _ => raise Syntax(from, "invalid UTF-8 subject")
     }
   }
+  let allowed = limit.min(self.modes.steps)
   let machine : Machine = {
+    modes: self.modes,
     data,
     utf: self.utf,
     groups: self.groups,
     start: from,
-    remaining: limit,
-    depth_limit: depth_limit.min(128),
+    remaining: allowed,
+    depth_limit: depth_limit.min(128).min(self.modes.depth),
   }
   let empty = Array::make(self.slots + 1, None)
   for at in from..<=data.length() {
@@ -280,11 +298,14 @@ pub fn Pattern::search_counted(
       continue
     }
     if machine.run(self.root, at, empty, 0) is Some(result) {
-      return (Some((at, result.at)), limit - machine.remaining)
+      return (
+        Some((result.reported.unwrap_or(at), result.at)),
+        allowed - machine.remaining,
+      )
     }
     if self.anchored {
       break
     }
   }
-  (None, limit - machine.remaining)
+  (None, allowed - machine.remaining)
 }

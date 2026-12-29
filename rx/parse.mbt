@@ -11,6 +11,10 @@ pub(all) suberror RegexError {
 priv enum Expr {
   Atom(CharSet)
   UnitByte
+  Dot
+  LineBreak
+  Grapheme
+  ResetStart
   Anchor(Char, Int32)
   Sequence(Array[Expr])
   Branch(Array[Expr])
@@ -28,12 +32,14 @@ struct Pattern {
   root : Expr
   groups : Map[String, Expr]
   slots : Int32
+  modes : Modes
   anchored : Bool
   utf : Bool
 }
 
 ///|
 priv struct Parser {
+  modes : Modes
   mut chars : Array[Char]
   names : Map[String, Int32]
   groups : Map[String, Expr]
@@ -162,6 +168,11 @@ fn Parser::escape(self : Parser) -> Expr raise RegexError {
   let c = self.take()
   match c {
     'C' => UnitByte
+    'K' => ResetStart
+    'X' => Grapheme
+    'R' => LineBreak
+    'N' if self.peek() != Some('{') || self.chars.get(self.pos + 1) != Some('U') =>
+      Dot
     'A' | 'z' | 'Z' | 'b' | 'B' | 'G' => Anchor(c, self.flags)
     '1'..<='9' => {
       self.pos -= 1
@@ -200,17 +211,11 @@ fn Parser::atom(self : Parser, depth : Int32) -> Expr raise RegexError {
     '[' => self.char_set()
     '^' | '$' => Anchor(c, self.flags)
     '.' =>
-      Atom({
-        parts: [
-          if self.on('s') {
-            Interval(0, 0x10ffff)
-          } else {
-            Interval(10, 10)
-          },
-        ],
-        neg: !self.on('s'),
-        flags: 0,
-      })
+      if self.on('s') {
+        Atom({ parts: [Interval(0, 0x10ffff)], neg: false, flags: 0, })
+      } else {
+        Dot
+      }
     '\\' => self.escape()
     '*' | '+' | '?' => raise Syntax(self.pos, "quantifier without an atom")
     _ => self.literal(c)
@@ -253,7 +258,7 @@ fn Parser::quantify(self : Parser, expr : Expr) -> Expr raise RegexError {
     }
     _ => return expr
   }
-  if expr is Anchor(_, _) {
+  if expr is (Anchor(_, _) | ResetStart) {
     raise Syntax(self.pos, "quantified anchor")
   }
   let possessive = self.eat('+')
@@ -307,6 +312,7 @@ pub fn compile(
     chars: [
       for b in bytes => b.to_char()
     ],
+    modes: modes(),
     pos: 0,
     names: Map([]),
     groups: Map([]),
@@ -320,20 +326,7 @@ pub fn compile(
     }
     p.flags = p.flags | flag(ch)
   }
-  while p.peek() == Some('(') && p.chars.get(p.pos + 1) == Some('*') {
-    let start = p.pos
-    p.pos += 2
-    let tag = p.until(')')
-    match tag {
-      "UCP" => p.flags = p.flags | UCP
-      "UTF" | "UTF8" => p.flags = p.flags | UTF
-      "CASELESS_RESTRICT" => p.flags = p.flags | RESTRICT_CASE
-      _ => {
-        p.pos = start
-        break
-      }
-    }
-  }
+  p.directives()
   let utf = (p.flags & UTF) != 0
   if utf {
     p.chars = [ for ch in source => ch ]
@@ -349,5 +342,12 @@ pub fn compile(
       raise Syntax(pos, "unknown subroutine '\{name}'")
     }
   }
-  { root, groups: p.groups, slots: p.slots, anchored: p.on('A'), utf, }
+  {
+    root,
+    modes: p.modes,
+    groups: p.groups,
+    slots: p.slots,
+    anchored: p.on('A'),
+    utf,
+  }
 }

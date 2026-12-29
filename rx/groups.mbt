@@ -1,7 +1,7 @@
 ///|
 fn width(expr : Expr) -> Int32? {
   match expr {
-    Atom(_) => Some(1)
+    Atom(_) | Dot => Some(1)
     Anchor(_, _) | Look(_, _, _) => Some(0)
     Capture(_, e) | Atomic(e) => width(e)
     Sequence(terms) => {
