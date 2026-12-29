@@ -6,6 +6,8 @@ MoonIDS 是用 MoonBit 写的离线 Suricata 规则检查与匹配库。给它�
 
 例如请求行中出现 `/%62ooks/42`，规则在 `http.uri` 上看到的是 `/books/42`。想知道是原始内容、规范化结果还是相对偏移出了问题，可以用 `explain` 看每一步。
 
+[打开在线调试台](https://ydcxf.github.io/moonids/) 可直接编辑规则和报文。默认示例的 `content` 命中路径前缀 `[0,7)`，后面的相对正则命中编号 `[7,9)`。把请求里的 `42` 改成 `A7` 再点“运行检测”，即可查看失败步骤。计算在浏览器的 Wasm 工作线程内完成。
+
 ## 安装和运行
 
 安装 [MoonBit 工具链](https://www.moonbitlang.com/download)，用 `moon version --all` 确认 `moonc` 至少为 `1.0.0-rc3`。基础演示无需安装 Suricata 或 Python。
@@ -89,7 +91,7 @@ moon run cmd/main -- --help
 
 - `check` 严格检查规则。`--inventory` 只统计语法和关键字，`--coverage` 还用指定变量逐文件编译并分类。这两个统计模式在语法错误时返回失败。要把编译错误和未支持规则也作为 CI 失败条件，用普通 `check`。
 - `run` 和 `explain` 支持将 JSON 文件换成 `.pcap`。JSON 输入是报文数组，`payload_text` 和 `payload_hex` 二选一。允许补充 `to_server`、`established`、`ttl`、`tcp_flags` 和 ICMP 字段。规则变量格式见 [vars.json](examples/vars.json)。
-- 普通 `check`、`run`、`explain` 遇到未支持特性会失败。显式加 `--skip-unsupported` 会报告并跳过整条相关规则。语法错误、重复 SID 和受支持选项的编译错误仍会阻止执行。诊断写入标准错误。
+- 普通 `check`、`run`、`explain` 遇到未支持特性会失败。显式加 `--skip-unsupported` 会报告并跳过整条相关规则。语法错误、重复 SID 和受支持选项的编译错误仍会阻止执行。Native、Wasm 和 Node.js 把诊断写入标准错误。Wasm-GC 的运行时合并两个输出流，因此诊断写为单独的 JSON 记录，读取告警时按 `event_type == "alert"` 筛选。
 
 只想试 PCAP 时，可以用 Python 3 在仓库外的新目录生成无害数据，再回放合并文件。
 
@@ -141,7 +143,7 @@ test "在规范化 URI 上报告局部字节区间" {
 | 应用数据 | `http.method`、`http.uri`、`http.uri.raw`、`http.header`、`http.user_agent`、`http.request_body`、`http.stat_code`、`http.response_body`、`dns.query`、`tls.sni`、证书与 JA3 / JA3S / JA4 字段、旧版 HTTP 写法、缓冲区转换 |
 | 跨包与扩展 | `flow`、`flowbits`、`threshold`、`detection_filter`。库接口支持自定义缓冲区和只读 `dataset` / `datarep` 回调 |
 
-[完整清单与兼容性说明](docs/compatibility.md) 列出了支持的参数、上限和已知差异。内置 PCAP 解码器处理完整 IPv4 数据包，HTTP、DNS 和 TLS 握手需要能在当前输入中解出。项目不抓取网卡数据，不做在线阻断、完整 TCP 重组或 TLS 解密。字节正则有执行预算，只实现 PCRE2 的部分语义。未支持的例子包括 `stream_size`、`xbits`、SMTP 和 SMB。
+[完整清单与兼容性说明](docs/compatibility.md) 列出了支持的参数、上限和已知差异。内置 PCAP 解码器处理完整 IPv4 数据包，HTTP、DNS 和 TLS 握手需要能在当前输入中解出。项目不抓取网卡数据，不做在线阻断、完整 TCP 重组或 TLS 解密。正则支持前后向环视、反向引用、递归、条件、回溯控制、POSIX 类和 Unicode 匹配，详见 [PCRE2 语法复核表和边界](docs/pcre2.md)。未支持的例子包括 `stream_size`、`xbits`、SMTP 和 SMB。
 
 ## 测试与实测数据
 
@@ -155,21 +157,22 @@ python3 tools/test_cli.py
 python3 tools/test_et_coverage.py
 ```
 
-[GitHub Actions](.github/workflows/ci.yml) 还检查生成的公共接口、README 同步、Native 构建与测试，运行 CLI 示例、Suricata 对照和性能基准。基准运行记录见 [6d96de5 的 CI 日志](https://github.com/ydcxf/moonids/actions/runs/52315180348)，命令、样本和批次耗时见[复核指南](docs/verification.md)。
+[GitHub Actions](.github/workflows/ci.yml) 还检查生成的公共接口、README 同步、Native、Wasm、Wasm-GC 和 JavaScript 四个后端的测试，以及 CLI 示例、Suricata 对照、浏览器模块和性能基准。基准运行记录见 [dfb0d8b 的 CI 日志](https://github.com/ydcxf/moonids/actions/runs/52484868456)，命令、样本和批次耗时见[复核指南](docs/verification.md)。
 
-- **规则检查** 本地 ET Open 快照共 52 个文件，53,268 条活跃规则全部解析，52,560 条编译成功（98.67%），707 条含未支持特性，1 条因选项分隔不明确被拒。编译成功不保证与 Suricata 的检测结果相同。
-- **告警对照** 主测试用 62 条自制规则回放 696 组场景、5,172 帧，得到 423 条告警。另有 12 组 Host 测试、24 条告警。场景、SID、次数和顺序均一致。CI 分别跑了 Native 和 Wasm，本地另用 Suricata 7.0.15 复核。
+- **规则检查** 本地 ET Open 快照共 52 个文件，53,268 条活跃规则全部解析，52,561 条编译成功（98.67%），706 条含未支持特性，1 条因选项分隔不明确被拒。编译成功不保证与 Suricata 的检测结果相同。
+- **告警对照** 主测试用 62 条自制规则回放 696 组场景、5,172 帧，得到 423 条告警。另外 12 组 Host 测试产生 24 条告警，84 组正则测试产生 42 条。合计 792 个场景、489 条告警，场景、SID、次数和顺序与 Suricata 7.0.3 和 7.0.15 一致。
+- **正则复核** 四个后端各通过 360 项常规测试。另用 PCRE2 10.45 对每个后端做了 1,178 次匹配区间对照。测试数据和运行方式见[复核表](docs/pcre2.md)。
 
 | 后端 | 载入并编译 1,000 条规则 | 扫描 128 字节 HTTP 请求 | CLI 体积 |
 | --- | ---: | ---: | ---: |
-| Native | 8.9 ms | 230,414 包/秒 | 未测 |
-| Wasm | 24.2 ms | 106,157 包/秒 | 329,990 字节 |
+| Native | 8.5 ms | 257,731 包/秒 | 未测 |
+| Wasm | 21.7 ms | 119,617 包/秒 | 573,145 字节 |
 
-基准环境为 Ubuntu 24.04、AMD EPYC 9V74。每批 50,000 个合成请求，命中率 25%，取预热后 5 批中位数。这是固定路由规则的结果，未计文件读写和 JSON 输出。
+基准环境为 Ubuntu 24.04、Intel Xeon 6975P-C。每批 50,000 个合成请求，命中率 25%，取预热后 5 批中位数。这是固定路由规则的结果，未计文件读写和 JSON 输出。
 
 ## 许可证与参考
 
-MoonIDS 的源代码和自制示例使用 [Apache-2.0](LICENSE)。引擎用 MoonBit 实现，CLI 通过 [moonbitlang/x](https://github.com/moonbitlang/x) 的 `fs` 读文件。Python 只用于构造测试输入、调起命令和核对结果。运行库无需链接 Suricata、libpcap 或 PCRE2。
+MoonIDS 的源代码和自制示例使用 [Apache-2.0](LICENSE)。引擎用 MoonBit 实现，CLI 通过 [moonbitlang/x](https://github.com/moonbitlang/x) 的 `fs` 读文件。Python 用于测试、生成 Unicode 数据表和构建静态演示页。各项来源和许可见[第三方说明](docs/licenses.md)。运行库无需链接 Suricata、libpcap 或 PCRE2。
 
 - 规则语义参考 Suricata 7.0.15 的[规则格式](https://docs.suricata.io/en/suricata-7.0.15/rules/intro.html)、[负载关键字](https://docs.suricata.io/en/suricata-7.0.15/rules/payload-keywords.html)、[HTTP](https://docs.suricata.io/en/suricata-7.0.15/rules/http-keywords.html)、[TLS](https://docs.suricata.io/en/suricata-7.0.15/rules/tls-keywords.html)、[流状态](https://docs.suricata.io/en/suricata-7.0.15/rules/flow-keywords.html)、[阈值](https://docs.suricata.io/en/suricata-7.0.15/rules/thresholding.html)和 [EVE JSON](https://docs.suricata.io/en/suricata-7.0.15/output/eve/eve-json-format.html)。对照时单独调用系统安装的 Suricata。
 - 字节正则和握手标识分别参考 [PCRE2 语法](https://www.pcre.org/current/doc/html/pcre2pattern.html)、[JA3 / JA3S](https://github.com/salesforce/ja3) 和 [JA4 技术说明](https://github.com/FoxIO-LLC/ja4/blob/main/technical_details/JA4.md)。
