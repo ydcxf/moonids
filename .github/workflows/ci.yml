@@ -69,7 +69,7 @@ jobs:
         run: |
           python3 tools/build_site.py
           node tools/test_web.mjs
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5.0.1
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         with:
           path: _build/site
