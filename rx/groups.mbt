@@ -123,12 +123,6 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
         self.expect(')')
         return Sequence([])
       }
-      '#' => {
-        while self.take() != ')' {
-          ()
-        }
-        return Sequence([])
-      }
       '+' | '-' if self.peek() is Some('0'..<='9') => {
         self.pos -= 1
         return self.call(self.resolve(self.until(')')))

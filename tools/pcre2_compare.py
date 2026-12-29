@@ -117,7 +117,23 @@ def comparisons():
     examples.extend(
         [(r"(*UTF)^(*sr:.+)$", "漢カナあ"), (r"^(*asr:.+)k", "Book"), (r"B(?C1)o(?C'hello')ok", "Book")]
     )
+    examples.extend(
+        [
+            (r"A(?#label)+", "AA"),
+            (r"(?x)A + ?", "AAA"),
+            (r"(*ACCEPT)?foo", "bar"),
+            (r"(*UTF)(?<字>书)\k<字>", "书书"),
+        ]
+    )
     if version >= (10, 45):
+        examples.extend(
+            [
+                (r"(a)(a)(*scs:(1)\2)", "aa"),
+                (r"(a)(A)(*scs:(1)(?i)\2)", "aA"),
+                (r"\x{ 41 }", "A"),
+                (r"(?i)\p{Ll}+", "AB"),
+            ]
+        )
         examples.extend(
             [
                 (r"^(?<tag>Book)-(*scs:(<tag>)Bo.k$)7$", "Book-7"),

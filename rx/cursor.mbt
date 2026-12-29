@@ -27,8 +27,14 @@ fn Machine::back(self : Machine, at : Int32, count : Int32) -> Int32 {
 }
 
 ///|
-fn Machine::point(self : Machine, at : Int32) -> (Int32, Int32) {
-  guard self.data.get(at) is Some(byte) else { return (-1, at) }
+fn Machine::point(
+  self : Machine,
+  at : Int32,
+  original~ : Bool = false,
+) -> (Int32, Int32) {
+  // A substring assertion can refer to a capture outside the clipped view.
+  let bytes = if original { self.original } else { self.data }
+  guard bytes.get(at) is Some(byte) else { return (-1, at) }
   let code = byte.to_int()
   if !self.utf || code < 128 {
     return (code, at + 1)
@@ -39,7 +45,7 @@ fn Machine::point(self : Machine, at : Int32) -> (Int32, Int32) {
   let length = if code < 224 { 2 } else if code < 240 { 3 } else { 4 }
   let mut cp = code & (127 >> length)
   for j in 1..<length {
-    guard self.data.get(at + j) is Some(b) else { return (-1, at + 1) }
+    guard bytes.get(at + j) is Some(b) else { return (-1, at + 1) }
     cp = (cp << 6) | (b.to_int() & 63)
   }
   (cp, at + length)
@@ -80,7 +86,7 @@ fn Machine::same(
     }
     for i in 0..<(b - a) {
       self.tick()
-      if self.data[a + i] != self.data[at + i] {
+      if self.original[a + i] != self.data[at + i] {
         return None
       }
     }
@@ -89,7 +95,7 @@ fn Machine::same(
   let mut src = a
   while src < b {
     self.tick()
-    let (x, next) = self.point(src)
+    let (x, next) = self.point(src, original=true)
     let (y, end) = self.point(dst)
     if x < 0 || y < 0 || next > b || !same_scalar(x, y, flags) {
       return None

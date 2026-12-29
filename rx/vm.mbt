@@ -34,6 +34,7 @@ priv struct Frame {
 ///|
 priv struct Machine {
   data : BytesView
+  original : BytesView
   modes : Modes
   utf : Bool
   names : Map[String, Array[Int32]]
@@ -415,6 +416,7 @@ pub fn Pattern::search_counted(
   let machine : Machine = {
     modes: self.modes,
     data,
+    original: data,
     utf: self.utf,
     groups: self.groups,
     names: self.names,

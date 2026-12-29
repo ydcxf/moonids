@@ -124,11 +124,20 @@ fn Parser::on(self : Parser, c : Char) -> Bool {
 }
 
 ///|
-fn Parser::space(self : Parser) -> Unit {
-  if !self.on('x') {
-    return
-  }
+fn Parser::space(self : Parser) -> Unit raise RegexError {
   while self.peek() is Some(c) {
+    if c == '(' &&
+      self.chars.get(self.pos + 1) == Some('?') &&
+      self.chars.get(self.pos + 2) == Some('#') {
+      self.pos += 3
+      while self.take() != ')' {
+        ()
+      }
+      continue
+    }
+    if !self.on('x') {
+      break
+    }
     if c == '#' {
       while self.peek() is Some(k) && k != '\n' {
         self.pos += 1
@@ -203,6 +212,14 @@ fn Parser::atom(self : Parser, depth : Int32) -> Expr raise RegexError {
         Dot
       }
     '\\' => self.escape()
+    '{' => {
+      self.pos -= 1
+      if self.interval_count() is Some(_) {
+        raise Syntax(self.pos, "quantifier without an atom")
+      }
+      self.pos += 1
+      self.literal(c)
+    }
     '*' | '+' | '?' => raise Syntax(self.pos, "quantifier without an atom")
     _ => self.literal(c)
   }
@@ -230,9 +247,11 @@ fn Parser::quantify(self : Parser, expr : Expr) -> Expr raise RegexError {
     }
     _ => return expr
   }
-  if expr is (Anchor(_, _) | ResetStart | Control(_, _)) {
+  if expr is (Anchor(_, _) | ResetStart) ||
+    (expr is Control(verb, _) && verb != "ACCEPT") {
     raise Syntax(self.pos, "quantified anchor")
   }
+  self.space()
   let possessive = self.eat('+')
   let shortest = !possessive && self.eat('?') != self.on('G')
   let result = Repeat(expr, min, max, shortest)

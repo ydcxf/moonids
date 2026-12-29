@@ -129,13 +129,16 @@ fn Parser::escaped_part(self : Parser, c : Char) -> Part raise RegexError {
           self.expect('U')
           self.expect('+')
         }
+        self.gap()
         let mut value = self.hex()
-        while !self.eat('}') {
+        while self.peek() is Some('0'..<='9' | 'A'..<='F' | 'a'..<='f') {
           value = value * 16 + self.hex()
           if value > 0x10ffff || (value > 255 && (self.flags & UTF) == 0) {
             raise Syntax(self.pos, "code point out of range")
           }
         }
+        self.gap()
+        self.expect('}')
         if value is (0xd800..<=0xdfff) {
           raise Syntax(self.pos, "surrogate code point")
         }
