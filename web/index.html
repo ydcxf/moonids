@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f6fa">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>MoonIDS · Suricata 规则调试台</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header><div class="wrap navbar">
+    <div class="brand"><img src="mark.svg" width="35" height="35" alt="">MoonIDS</div>
+    <nav><a href="https://github.com/ydcxf/moonids#readme">使用文档</a>
+    <a href="https://mooncakes.io/docs/ydcxf/moonids">Mooncakes</a>
+    <a href="https://github.com/ydcxf/moonids">GitHub <span aria-hidden="true">↗</span></a></nav>
+  </div></header>
+  <main class="wrap">
+    <div class="title">
+      <div><h1>规则调试台</h1>
+        <p>输入 Suricata 规则，查看报文中命中的字节。</p>
+      </div>
+      <div class="local"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></svg>Wasm 本地运行，输入留在浏览器</div>
+    </div>
+    <div class="toolbar">
+      <div class="samples" role="group" aria-label="加载示例">
+        <span>示例</span><button data-sample="http" aria-pressed="true">HTTP 路径</button>
+        <button data-sample="udp">UDP 字节跳转</button>
+        <button data-sample="utf">中文正则</button>
+        <button data-sample="miss">未命中排查</button>
+      </div>
+      <div class="actions">
+        <button id="reset" title="恢复当前示例"><svg viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8 8 0 1 1 1.7 6"/></svg>重置</button>
+        <button id="run"><svg viewBox="0 0 24 24"><path d="M6 4v16l13-8z" fill="currentColor"/></svg>运行检测 <kbd>Ctrl ↵</kbd></button>
+      </div>
+    </div>
+    <div class="workspace">
+      <section class="editor">
+        <div class="row"><label for="rule">检测规则</label><span id="count"></span></div>
+        <textarea id="rule" rows="5" spellcheck="false" maxlength="4096" autocapitalize="off" autocomplete="off"></textarea>
+        <div class="row payload"><label for="input">样例报文</label>
+          <div class="choice">
+            <select id="transport" aria-label="传输协议"><option>TCP</option><option>UDP</option></select>
+            <label for="port">目标端口</label>
+            <input id="port" value="80" type="number" min="1" max="65535" inputmode="numeric">
+          </div>
+        </div>
+        <textarea id="input" rows="5" spellcheck="false" maxlength="25000" autocapitalize="off" autocomplete="off"></textarea>
+        <div class="row end">
+          <select id="encoding" aria-label="报文输入格式">
+            <option value="http">HTTP 文本 · CRLF</option>
+            <option value="text">UTF-8 文本</option>
+            <option value="hex">十六进制</option>
+          </select>
+          <span id="size"></span>
+        </div>
+      </section>
+      <section class="results" aria-label="检测结果">
+        <div class="verdict" id="verdict" role="status">
+          <div class="signal" aria-hidden="true" id="symbol">…</div>
+          <div><h2 id="headline">正在加载引擎</h2><p id="subtitle"></p></div><span id="sid"></span>
+        </div>
+        <div class="tabs" role="group" aria-label="结果视图">
+          <button data-tab="spans" aria-pressed="true">命中位置</button>
+          <button data-tab="steps">匹配步骤</button>
+          <button data-tab="json">EVE JSON</button>
+        </div>
+        <div class="pane" id="pane" tabindex="0"></div>
+        <div id="issues" hidden></div>
+      </section>
+    </div>
+    <details><summary>如何解读结果和偏移量？</summary>
+      <p>每次处理一条规则和一份发往服务端的报文。源地址为 192.0.2.10，源端口 53000，目标地址为 198.51.100.20，连接按已建立处理。运行之间不共享流状态。需要双向流或多包分析时，请在本地用命令行回放 PCAP。</p>
+      <p>HTTP 文本统一使用 CRLF 换行，并补全空行。二进制负载请选择十六进制。区间 [起点, 终点) 按字节从零计数，终点不计入。http.uri 等缓冲区有各自的起点，规范化后的字节可能与原始负载不同。</p>
+      <p>规则上限为 4096 字节，报文上限为 8192 字节。请使用自制样例。此页不采集流量，也不发送报文。</p>
+    </details>
+  </main>
+  <footer class="wrap"><span>MoonIDS · 纯 MoonBit 离线检测引擎</span><span><a href="LICENSE.txt">Apache-2.0</a> <a href="Unicode.txt">Unicode 数据许可</a></span></footer>
+</body>
+</html>
