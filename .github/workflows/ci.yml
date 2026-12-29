@@ -7,6 +7,35 @@ on:
 permissions:
   contents: read
 jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Configure Visual C++ for the Native backend
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+      - name: Install the stable MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+      - run: moon version --all
+      - run: moon update
+      - run: moon fmt --check
+      - run: moon check --target all --deny-warn
+      - run: moon test --target all --deny-warn
+      - run: moon test --target all --release --deny-warn
+      - run: moon build cmd/main --target all --release
+      - name: Verify compiler version and CLI results on all four backends
+        run: node tools/test_portable.mjs
+
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -147,7 +176,7 @@ jobs:
 
   pages:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: [verify, pinned]
+    needs: [verify, pinned, portable]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
