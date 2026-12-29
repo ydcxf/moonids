@@ -48,6 +48,25 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
       _ => self.expect(':')
     }
     match name {
+      "scs" | "scan_substring" => {
+        let keys = self.scan_keys()
+        self.assertions += 1
+        let body = self.expression(depth)
+        self.assertions -= 1
+        self.expect(')')
+        self.flags = saved
+        return Scan(keys, body)
+      }
+      "sr" | "script_run" | "asr" | "atomic_script_run" => {
+        let body = Script(self.expression(depth))
+        self.expect(')')
+        self.flags = saved
+        return if name == "sr" || name == "script_run" {
+          body
+        } else {
+          Atomic(body)
+        }
+      }
       "atomic" => commit_group = true
       "pla" | "positive_lookahead" => assertion = Some(true)
       "nla" | "negative_lookahead" => assertion = Some(false)
@@ -83,6 +102,27 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
         return Atom(set)
       }
       '|' => reset = true
+      'C' => {
+        // A callout with no installed callback always proceeds.
+        if self.peek() is Some('0'..<='9') {
+          if self.number() > 255 {
+            raise Syntax(self.pos, "callout number too large")
+          }
+        } else if self.peek() is Some(delim) && delim != ')' {
+          if !(delim is ('\'' | '"' | '^' | '%' | '#' | '$' | '{' | '\u0060')) {
+            raise Syntax(self.pos, "invalid callout delimiter")
+          }
+          self.pos += 1
+          let close = if delim == '{' { '}' } else { delim }
+          while true {
+            if self.take() == close && !self.eat(close) {
+              break
+            }
+          }
+        }
+        self.expect(')')
+        return Sequence([])
+      }
       '#' => {
         while self.take() != ')' {
           ()

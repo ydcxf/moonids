@@ -6,6 +6,7 @@ priv enum Task {
   Rewind(Int32)
   Cut(String, Int32)
   Outer(Int32)
+  VerifyScript(Int32)
   Finish(Int32, Int32)
   Continue(Expr, Int32, Int32, Bool, Int32)
   Retry(Int32, Int32)
@@ -104,6 +105,7 @@ fn Machine::run(
     let mut marks = frame.marks
     match task {
       Rewind(cursor) => at = cursor
+      VerifyScript(begin) => if !self.script_run(begin, at) { continue }
       Outer(index) => choice = index
       Cut(verb, dest) => {
         if verb == "THEN" && choice > 0 {
@@ -141,6 +143,14 @@ fn Machine::run(
         }
       Evaluate(e) =>
         match e {
+          Script(body) =>
+            todo = push(Evaluate(body), push(VerifyScript(at), tail))
+          Scan(keys, body) => {
+            guard self.scan(keys, body, captures, level) is Some(r) else {
+              continue
+            }
+            captures = r.captures
+          }
           Control(verb, label) =>
             match verb {
               "F" | "FAIL" => continue

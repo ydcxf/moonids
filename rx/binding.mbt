@@ -181,7 +181,7 @@ fn Parser::condition(
 ) -> Condition raise RegexError {
   if self.peek() == Some('?') || self.peek() == Some('*') {
     let e = self.group(depth + 1)
-    guard e is Look(_, _, _, _) else {
+    guard e is (Look(_, _, _, _) | Scan(_, _)) else {
       raise Syntax(self.pos, "expected an assertion condition")
     }
     return Asserts(e)

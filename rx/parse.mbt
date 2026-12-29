@@ -11,6 +11,8 @@ pub(all) suberror RegexError {
 priv enum Expr {
   Atom(CharSet)
   Control(String, String)
+  Scan(Array[String], Expr)
+  Script(Expr)
   UnitByte
   Dot
   LineBreak
