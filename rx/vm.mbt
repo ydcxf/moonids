@@ -3,14 +3,14 @@
 /// on the host stack. Lookaround and atomic groups share the caller's budget.
 priv enum Task {
   Evaluate(Expr)
-  Rewind(Int32)
+  Rewind(Int32, Int32)
   Cut(String, Int32)
   Outer(Int32)
   VerifyScript(Int32)
   Finish(Int32, Int32)
   Continue(Expr, Int32, Int32, Bool, Int32)
   Retry(Int32, Int32)
-  Restore(Array[(Int32, Int32)?], String?)
+  Restore(Array[(Int32, Int32)?], String?, Int32)
 }
 
 ///|
@@ -29,6 +29,7 @@ priv struct Frame {
   called : String?
   marks : Map[String, Int32]
   choice : Int32
+  accepted : Bool
 }
 
 ///|
@@ -76,6 +77,7 @@ fn Machine::run(
       called: None,
       marks: Map([]),
       choice: 0,
+      accepted: false,
     },
   ]
   while work.pop() is Some(frame) {
@@ -96,6 +98,7 @@ fn Machine::run(
       }
       return Some(frame)
     }
+    let mut accepted = false
     let mut at = frame.at
     let mut reported = frame.reported
     let mut todo = tail
@@ -105,7 +108,7 @@ fn Machine::run(
     let mut choice = frame.choice
     let mut marks = frame.marks
     match task {
-      Rewind(cursor) => at = cursor
+      Rewind(cursor, _) => at = cursor
       VerifyScript(begin) => if !self.script_run(begin, at) { continue }
       Outer(index) => choice = index
       Cut(verb, dest) => {
@@ -129,7 +132,7 @@ fn Machine::run(
         captures = captures.copy()
         captures[slot] = Some((begin, at))
       }
-      Restore(saved, previous) => {
+      Restore(saved, previous, _) => {
         called = previous
         captures = saved
         level -= 1
@@ -155,18 +158,7 @@ fn Machine::run(
           Control(verb, label) =>
             match verb {
               "F" | "FAIL" => continue
-              "ACCEPT" =>
-                // Finish captures up to the current subroutine boundary.
-                while todo is Some(node) {
-                  if node.task is Restore(_, _) {
-                    break
-                  }
-                  if node.task is Finish(slot, first) {
-                    captures = captures.copy()
-                    captures[slot] = Some((first, at))
-                  }
-                  todo = node.tail
-                }
+              "ACCEPT" => accepted = true
               "MARK" | "" => {
                 marks = marks.copy()
                 marks[label] = at
@@ -281,7 +273,7 @@ fn Machine::run(
             level += 1
             todo = push(
               Evaluate(self.groups[name]),
-              push(Restore(captures, called), tail),
+              push(Restore(captures, called, work.length()), tail),
             )
             called = Some(name)
           }
@@ -289,12 +281,13 @@ fn Machine::run(
           Look(body, positive, variants, reenter) => {
             let paths = self.assertion_paths(at, body, variants)
             if reenter {
+              let base = work.length()
               for i = paths.length() - 1; i >= 0; i = i - 1 {
                 let (pos, expr) = paths[i]
                 work.push({
                   ..frame,
                   at: pos,
-                  todo: push(Evaluate(expr), push(Rewind(at), tail)),
+                  todo: push(Evaluate(expr), push(Rewind(at, base), tail)),
                 })
               }
               continue
@@ -321,6 +314,7 @@ fn Machine::run(
             }
             at = r.at
             captures = r.captures
+            accepted = r.accepted
           }
           Repeat(Atom(set), min, max, shortest) if !self.utf => {
             let begin = at
@@ -370,8 +364,33 @@ fn Machine::run(
             }
         }
     }
+    // An atomic group runs on a separate stack but is not an ACCEPT
+    // boundary. Propagate success across it and close pending captures.
+    // A call or a re-enterable assertion ends only its own match. Discard
+    // its alternatives, leaving the caller's work and return task intact.
+    if accepted {
+      while todo is Some(node) {
+        match node.task {
+          Restore(_, _, base) | Rewind(_, base) => {
+            while work.length() > base {
+              ignore(work.pop())
+            }
+            accepted = false
+            break
+          }
+          Finish(slot, first) => {
+            captures = captures.copy()
+            captures[slot] = Some((first, at))
+          }
+          Outer(index) => choice = index
+          _ => ()
+        }
+        todo = node.tail
+      }
+    }
     work.push({
       at,
+      accepted,
       reported,
       todo,
       captures,
