@@ -48,7 +48,9 @@ MoonIDS 用 [Suricata 7.0.15 规则手册](https://docs.suricata.io/en/suricata-
 
 ## 正则、流状态和资源上限
 
-[rx](../rx/) 是 MoonBit 实现的字节正则解释器。`pcre` 支持否定、字符类、分支、量词、捕获与反向引用、前瞻、定长后顾、原子组、占有量词、条件、整式递归和命名或编号子程序。支持 `i s m x A E G R B` 以及 HTTP 选择标志 `U I H D M C P Q V W S Y`。`R` 从当前游标开始。字节模式没有 Unicode 属性、可变长度后顾或完整 PCRE2 选项兼容性。单个表达式最多 16,384 字节、64 个捕获组。
+[rx](../rx/) 以 MoonBit 实现，按字节返回匹配位置。规则层支持否定、`i s m x A E G O R B` 和 HTTP 选择标志 `U I H D M C P Q V W S Y`。表达式层覆盖前后向环视、捕获与反向引用、分组递归与条件、原子组、占有量词、回溯控制、POSIX 字符类、Unicode 属性和 UTF-8 字素簇。
+
+[正则复核表](pcre2.md) 给出具体语法、用例与限制。单个表达式最多 16,384 字节、256 个捕获组，可变长度后顾单个分支最多 255 个匹配单位。`R` 从当前游标开始。`O` 可覆盖 `regex_limit`，仍受整条规则的预算约束。
 
 `flow` 支持 `to_server` / `from_client`、`to_client` / `from_server`、`established`、`not_established`、`stateless`、`no_stream` 和 `no_frag`。完整 TCP 握手或调用方显式传入的状态可以确认连接已建立，中途开始的 TCP 记录可能缺少该信息。UDP 按双向往来判断。`flowbits` 提供 `set`、`unset`、`toggle`、`isset`、`isnotset` 和 `noalert`。只在所有条件通过后提交变更，所以静默规则可以为后续包设置状态。
 
