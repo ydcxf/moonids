@@ -121,6 +121,21 @@ jobs:
         run: |
           python3 tools/pcre2_compare.py --target native
           python3 tools/pcre2_compare.py --target wasm
+      - name: Check newer constructs with a test-only PCRE2 10.45 library
+        run: |
+          cd "$RUNNER_TEMP"
+          archive=pcre2-10.45.tar.bz2
+          curl -fsSL --retry 4 "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.45/$archive" -o "$archive"
+          echo "21547f3516120c75597e5b30a992e27a592a31950b5140e7b8bfde3f192033c4  $archive" | sha256sum -c -
+          tar -xjf "$archive"
+          cd pcre2-10.45
+          CFLAGS="-O1 -g0" ./configure --disable-static --enable-shared
+          make -j2
+          export PCRE_LIB="$PWD/.libs/libpcre2-8.so"
+          cd "$GITHUB_WORKSPACE"
+          for target in native wasm wasm-gc js; do
+            python3 tools/pcre2_compare.py --target "$target"
+          done
       - name: Replay the complete suite with Suricata 7.0.15
         run: |
           moon update
