@@ -20,17 +20,18 @@ priv enum Expr {
   Branch(Array[Expr])
   Repeat(Expr, Int32, Int32, Bool)
   Capture(Int32, Expr)
-  Reference(Int32, Int32)
+  Reference(String, Int32)
   Look(Expr, Bool, Array[(Expr, Int32, Int32)], Bool)
   EndAt(Int32)
   Atomic(Expr)
-  Conditional(Int32, Expr, Expr)
+  Conditional(Condition, Expr, Expr)
   Call(String)
 }
 
 ///|
 struct Pattern {
   root : Expr
+  names : Map[String, Array[Int32]]
   groups : Map[String, Expr]
   slots : Int32
   modes : Modes
@@ -42,7 +43,8 @@ struct Pattern {
 priv struct Parser {
   modes : Modes
   mut chars : Array[Char]
-  names : Map[String, Int32]
+  labels : Map[Int32, String]
+  names : Map[String, Array[Int32]]
   groups : Map[String, Expr]
   calls : Map[String, Int32]
   mut sizing_left : Int32
@@ -151,22 +153,6 @@ fn Parser::until(self : Parser, end : Char) -> String raise RegexError {
 }
 
 ///|
-fn Parser::lookup(self : Parser, name : String) -> Int32 raise RegexError {
-  guard self.names.get(name) is Some(slot) else {
-    raise Syntax(self.pos, "unknown capture '\{name}'")
-  }
-  slot
-}
-
-///|
-fn Parser::reference(self : Parser, id : Int32) -> Expr raise RegexError {
-  if id < 1 || id > self.slots {
-    raise Syntax(self.pos, "unknown backreference")
-  }
-  Reference(id, self.flags)
-}
-
-///|
 fn Parser::escape(self : Parser) -> Expr raise RegexError {
   let c = self.take()
   match c {
@@ -184,18 +170,9 @@ fn Parser::escape(self : Parser) -> Expr raise RegexError {
     'A' | 'z' | 'Z' | 'b' | 'B' | 'G' => Anchor(c, self.flags)
     '1'..<='9' => {
       self.pos -= 1
-      self.reference(self.number())
+      self.link(self.number().to_string())
     }
-    'k' | 'g' => {
-      let end = match self.take() {
-        '<' => '>'
-        '\'' => '\''
-        '{' => '}'
-        _ => raise Syntax(self.pos, "invalid backreference")
-      }
-      let name = self.until(end)
-      self.reference(self.lookup(name))
-    }
+    'k' | 'g' => self.group_escape(c)
     'Q' => {
       let terms = []
       while self.peek() is Some(_) {
@@ -325,6 +302,7 @@ pub fn compile(
     assertions: 0,
     pos: 0,
     names: Map([]),
+    labels: Map([]),
     groups: Map([]),
     calls: Map([]),
     slots: 0,
@@ -356,6 +334,7 @@ pub fn compile(
     root,
     modes: p.modes,
     groups: p.groups,
+    names: p.names,
     slots: p.slots,
     anchored: p.on('A'),
     utf,

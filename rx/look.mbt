@@ -12,7 +12,7 @@ fn Parser::bounds(self : Parser, expr : Expr, depth : Int32) -> (Int32, Int32)? 
     Anchor(_, _) | Look(_, _, _, _) | EndAt(_) => Some((0, 0))
     Capture(_, e) | Atomic(e) => self.bounds(e, depth + 1)
     Reference(id, _) => {
-      guard self.groups.get(id.to_string()) is Some(e) else { return None }
+      guard self.groups.get(id) is Some(e) else { return None }
       self.bounds(e, depth + 1)
     }
     Call(name) => {

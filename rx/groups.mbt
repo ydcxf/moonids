@@ -10,7 +10,8 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
     raise Unsupported(self.pos, "groups nested too deeply")
   }
   let saved = self.flags
-  let mut capture = true
+  let mut capture = (self.flags & NO_CAPTURE) == 0
+  let mut reset = false
   let mut name = None
   let mut commit_group = false
   let mut assertion = None
@@ -46,6 +47,17 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
     capture = false
     match self.take() {
       ':' => ()
+      '|' => reset = true
+      '#' => {
+        while self.take() != ')' {
+          ()
+        }
+        return Sequence([])
+      }
+      '+' | '-' if self.peek() is Some('0'..<='9') => {
+        self.pos -= 1
+        return self.call(self.resolve(self.until(')')))
+      }
       '>' => commit_group = true
       '*' => {
         reenter = true
@@ -71,7 +83,7 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
       }
       'P' => {
         if self.eat('=') {
-          return self.reference(self.lookup(self.until(')')))
+          return self.link(self.until(')'))
         }
         if self.eat('>') {
           return self.call(self.until(')'))
@@ -92,26 +104,16 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
         return self.call(index.to_string())
       }
       '(' => {
-        let id = self.lookup(self.until(')'))
+        let id = self.condition(depth)
         let yes = self.sequence(depth)
         let no = if self.eat('|') { self.sequence(depth) } else { Sequence([]) }
         self.expect(')')
         self.flags = saved
         return Conditional(id, yes, no)
       }
-      'i' | 'm' | 's' | 'x' | '-' => {
+      'i' | 'm' | 's' | 'x' | 'n' | 'J' | 'U' | 'r' | 'a' | '^' | '-' => {
         self.pos -= 1
-        let mut clear = false
-        while self.peek() is Some(ch) && ch is ('i' | 's' | 'm' | 'x' | '-') {
-          self.pos += 1
-          if ch == '-' {
-            clear = true
-          } else if clear {
-            self.flags = self.flags & (127 ^ flag(ch))
-          } else {
-            self.flags = self.flags | flag(ch)
-          }
-        }
+        self.options()
         if self.eat(')') {
           return Sequence([])
         }
@@ -122,22 +124,23 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
   }
   if capture {
     self.slots += 1
-    if self.slots > 64 {
-      raise Unsupported(self.pos, "more than 64 captures")
+    if self.slots > 256 {
+      raise Unsupported(self.pos, "more than 256 captures")
     }
-    self.names[self.slots.to_string()] = self.slots
+    self.names[self.slots.to_string()] = [self.slots]
     if name is Some(k) {
-      if self.names.contains(k) {
-        raise Syntax(self.pos, "duplicate capture name")
-      }
-      self.names[k] = self.slots
+      self.capture_name(k)
     }
   }
   let slot = self.slots
   if assertion is Some(_) {
     self.assertions += 1
   }
-  let body = self.expression(depth)
+  let body = if reset {
+    self.branch_reset(depth)
+  } else {
+    self.expression(depth)
+  }
   self.expect(')')
   self.flags = saved
   if assertion is Some(positive) {
@@ -145,8 +148,10 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
     return self.look(body, positive, behind, reenter)
   }
   if capture {
-    self.groups[slot.to_string()] = body
-    if name is Some(key) {
+    if !self.groups.contains(slot.to_string()) {
+      self.groups[slot.to_string()] = body
+    }
+    if name is Some(key) && !self.groups.contains(key) {
       self.groups[key] = body
     }
     Capture(slot, body)

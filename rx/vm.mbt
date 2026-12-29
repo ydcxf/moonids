@@ -7,7 +7,7 @@ priv enum Task {
   Finish(Int32, Int32)
   Continue(Expr, Int32, Int32, Bool, Int32)
   Retry(Int32, Int32)
-  Restore(Array[(Int32, Int32)?])
+  Restore(Array[(Int32, Int32)?], String?)
 }
 
 ///|
@@ -23,6 +23,7 @@ priv struct Frame {
   todo : Pending?
   captures : Array[(Int32, Int32)?]
   depth : Int32
+  called : String?
 }
 
 ///|
@@ -30,6 +31,7 @@ priv struct Machine {
   data : BytesView
   modes : Modes
   utf : Bool
+  names : Map[String, Array[Int32]]
   groups : Map[String, Expr]
   start : Int32
   depth_limit : Int32
@@ -64,6 +66,7 @@ fn Machine::run(
       todo: push(Evaluate(expr), None),
       captures: initial,
       depth,
+      called: None,
     },
   ]
   while work.pop() is Some(frame) {
@@ -89,13 +92,15 @@ fn Machine::run(
     let mut todo = tail
     let mut captures = frame.captures
     let mut level = frame.depth
+    let mut called = frame.called
     match task {
       Rewind(cursor) => at = cursor
       Finish(slot, begin) => {
         captures = captures.copy()
         captures[slot] = Some((begin, at))
       }
-      Restore(saved) => {
+      Restore(saved, previous) => {
+        called = previous
         captures = saved
         level -= 1
       }
@@ -145,7 +150,7 @@ fn Machine::run(
           }
           Anchor(ch, opts) => if !self.anchor(at, ch, opts) { continue }
           Reference(slot, opts) => {
-            guard captures[slot] is Some((a, b)) &&
+            guard self.participating(slot, captures) is Some((a, b)) &&
               self.same(at, a, b, opts) is Some(next) else {
               continue
             }
@@ -163,19 +168,41 @@ fn Machine::run(
           }
           Capture(slot, body) =>
             todo = push(Evaluate(body), push(Finish(slot, at), tail))
-          Conditional(slot, yes, no) =>
-            todo = push(
-              Evaluate(if captures[slot] is Some(_) { yes } else { no }),
-              tail,
-            )
+          Conditional(cond, yes, no) => {
+            let ok = match cond {
+              Participates(key) => self.participating(key, captures) is Some(_)
+              Asserts(expr) =>
+                if self.run(expr, at, captures, level + 1) is Some(r) {
+                  captures = r.captures
+                  true
+                } else {
+                  false
+                }
+              Constant(value) => value
+              InCall(key) =>
+                if called is Some(current) {
+                  key == "" ||
+                  current == key ||
+                  (
+                    self.names.get(current) is Some(a) &&
+                    self.names.get(key) is Some(b) &&
+                    b.contains(a[0])
+                  )
+                } else {
+                  false
+                }
+            }
+            todo = push(Evaluate(if ok { yes } else { no }), tail)
+          }
           Call(name) => {
             // Leave alternatives on the same work stack. Only the capture
             // values and call depth are local to this subroutine.
             level += 1
             todo = push(
               Evaluate(self.groups[name]),
-              push(Restore(captures), tail),
+              push(Restore(captures, called), tail),
             )
+            called = Some(name)
           }
           EndAt(expected) => if at != expected { continue }
           Look(body, positive, variants, reenter) => {
@@ -262,7 +289,7 @@ fn Machine::run(
             }
         }
     }
-    work.push({ at, reported, todo, captures, depth: level, })
+    work.push({ at, reported, todo, captures, called, depth: level, })
   }
   None
 }
@@ -301,6 +328,7 @@ pub fn Pattern::search_counted(
     data,
     utf: self.utf,
     groups: self.groups,
+    names: self.names,
     start: from,
     remaining: allowed,
     depth_limit: depth_limit.min(128).min(self.modes.depth),
