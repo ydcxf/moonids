@@ -19,7 +19,34 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
   let mut reenter = false
   if self.eat('*') {
     capture = false
-    let name = self.until(':')
+    let begin = self.pos
+    while self.peek() is Some(k) && !(k is (':' | ')')) {
+      self.pos += 1
+    }
+    let name = String::from_array(self.chars[begin:self.pos])
+    match name {
+      "PRUNE"
+      | "SKIP"
+      | "THEN"
+      | "COMMIT"
+      | "ACCEPT"
+      | "F"
+      | "FAIL"
+      | "MARK"
+      | "" => {
+        let label = if self.eat(':') {
+          self.until(')')
+        } else {
+          self.expect(')')
+          ""
+        }
+        if (name == "" || name == "MARK") && label == "" {
+          raise Syntax(self.pos, "mark needs a name")
+        }
+        return Control(name, label)
+      }
+      _ => self.expect(':')
+    }
     match name {
       "atomic" => commit_group = true
       "pla" | "positive_lookahead" => assertion = Some(true)

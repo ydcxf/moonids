@@ -4,6 +4,8 @@
 priv enum Task {
   Evaluate(Expr)
   Rewind(Int32)
+  Cut(String, Int32)
+  Outer(Int32)
   Finish(Int32, Int32)
   Continue(Expr, Int32, Int32, Bool, Int32)
   Retry(Int32, Int32)
@@ -24,6 +26,8 @@ priv struct Frame {
   captures : Array[(Int32, Int32)?]
   depth : Int32
   called : String?
+  marks : Map[String, Int32]
+  choice : Int32
 }
 
 ///|
@@ -36,6 +40,7 @@ priv struct Machine {
   start : Int32
   depth_limit : Int32
   mut remaining : Int32
+  mut skip : Int32
 }
 
 ///|
@@ -67,6 +72,8 @@ fn Machine::run(
       captures: initial,
       depth,
       called: None,
+      marks: Map([]),
+      choice: 0,
     },
   ]
   while work.pop() is Some(frame) {
@@ -93,8 +100,28 @@ fn Machine::run(
     let mut captures = frame.captures
     let mut level = frame.depth
     let mut called = frame.called
+    let mut choice = frame.choice
+    let mut marks = frame.marks
     match task {
       Rewind(cursor) => at = cursor
+      Outer(index) => choice = index
+      Cut(verb, dest) => {
+        if verb == "THEN" && choice > 0 {
+          while work.length() > choice {
+            ignore(work.pop())
+          }
+          continue
+        }
+        if depth == 0 {
+          if verb == "COMMIT" {
+            self.skip = self.data.length() + 1
+          }
+          if verb == "SKIP" {
+            self.skip = dest
+          }
+        }
+        return None
+      }
       Finish(slot, begin) => {
         captures = captures.copy()
         captures[slot] = Some((begin, at))
@@ -114,6 +141,36 @@ fn Machine::run(
         }
       Evaluate(e) =>
         match e {
+          Control(verb, label) =>
+            match verb {
+              "F" | "FAIL" => continue
+              "ACCEPT" =>
+                // Finish captures up to the current subroutine boundary.
+                while todo is Some(node) {
+                  if node.task is Restore(_, _) {
+                    break
+                  }
+                  if node.task is Finish(slot, first) {
+                    captures = captures.copy()
+                    captures[slot] = Some((first, at))
+                  }
+                  todo = node.tail
+                }
+              "MARK" | "" => {
+                marks = marks.copy()
+                marks[label] = at
+              }
+              _ => {
+                let dest = if verb == "SKIP" && label != "" {
+                  marks.get(label)
+                } else {
+                  Some(at)
+                }
+                if dest is Some(next) {
+                  work.push({ ..frame, todo: push(Cut(verb, next), None), })
+                }
+              }
+            }
           Dot => {
             if at >= self.data.length() || self.newline(at) > 0 {
               continue
@@ -161,10 +218,23 @@ fn Machine::run(
               todo = push(Evaluate(terms[i]), todo)
             }
           Branch(alts) => {
+            let after = push(Outer(choice), tail)
             for i = alts.length() - 1; i > 0; i = i - 1 {
-              work.push({ ..frame, todo: push(Evaluate(alts[i]), tail), })
+              let next = if i == alts.length() - 1 {
+                choice
+              } else {
+                work.length()
+              }
+              work.push({
+                ..frame,
+                choice: next,
+                todo: push(Evaluate(alts[i]), after),
+              })
             }
-            todo = push(Evaluate(alts[0]), tail)
+            if alts.length() > 1 {
+              choice = work.length()
+            }
+            todo = push(Evaluate(alts[0]), after)
           }
           Capture(slot, body) =>
             todo = push(Evaluate(body), push(Finish(slot, at), tail))
@@ -289,7 +359,16 @@ fn Machine::run(
             }
         }
     }
-    work.push({ at, reported, todo, captures, called, depth: level, })
+    work.push({
+      at,
+      reported,
+      todo,
+      captures,
+      called,
+      choice,
+      marks,
+      depth: level,
+    })
   }
   None
 }
@@ -331,10 +410,14 @@ pub fn Pattern::search_counted(
     names: self.names,
     start: from,
     remaining: allowed,
+    skip: 0,
     depth_limit: depth_limit.min(128).min(self.modes.depth),
   }
   let empty = Array::make(self.slots + 1, None)
   for at in from..<=data.length() {
+    if at < machine.skip {
+      continue
+    }
     if self.utf && at < data.length() && (data[at].to_int() & 0xc0) == 0x80 {
       continue
     }

@@ -10,6 +10,7 @@ pub(all) suberror RegexError {
 ///|
 priv enum Expr {
   Atom(CharSet)
+  Control(String, String)
   UnitByte
   Dot
   LineBreak
@@ -243,7 +244,7 @@ fn Parser::quantify(self : Parser, expr : Expr) -> Expr raise RegexError {
     }
     _ => return expr
   }
-  if expr is (Anchor(_, _) | ResetStart) {
+  if expr is (Anchor(_, _) | ResetStart | Control(_, _)) {
     raise Syntax(self.pos, "quantified anchor")
   }
   let possessive = self.eat('+')
