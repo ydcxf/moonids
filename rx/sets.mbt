@@ -112,17 +112,30 @@ fn Parser::escaped_part(self : Parser, c : Char) -> Part raise RegexError {
     'p' | 'P' => return self.property(c == 'P')
     's' | 'S' | 'd' | 'D' | 'w' | 'W' | 'h' | 'H' | 'v' | 'V' =>
       return Special(c)
-    'x' =>
+    'x' | 'N' =>
       if self.eat('{') {
+        if c == 'N' {
+          if (self.flags & UTF) == 0 {
+            raise Syntax(self.pos, "Unicode escape needs UTF mode")
+          }
+          self.expect('U')
+          self.expect('+')
+        }
         let mut value = self.hex()
         while !self.eat('}') {
           value = value * 16 + self.hex()
-          if value > 255 {
-            raise Unsupported(self.pos, "only byte escapes are supported")
+          if value > 0x10ffff || (value > 255 && (self.flags & UTF) == 0) {
+            raise Syntax(self.pos, "code point out of range")
           }
+        }
+        if value is (0xd800..<=0xdfff) {
+          raise Syntax(self.pos, "surrogate code point")
         }
         value
       } else {
+        if c == 'N' {
+          raise Syntax(self.pos, "expected Unicode code point")
+        }
         let first = self.hex()
         if self.peek() is Some('0'..<='9' | 'A'..<='F' | 'a'..<='f') {
           first * 16 + self.hex()

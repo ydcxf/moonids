@@ -266,3 +266,47 @@ test "UCP changes word, digit, space, POSIX and caseless byte behavior" {
   assert_eq(find("(*UCP)[[:xdigit:]]", b"\xb2"), None)
   assert_eq(find("(*UCP)[[:punct:]]", b"!"), Some((0, 1)))
 }
+
+///|
+test "UTF text preserves offsets in the original byte buffer" {
+  let input = @utf8.encode("A中文é!")
+  assert_eq(find("(*UTF)^A\\p{Han}{2}.$", input), None)
+  assert_eq(find("(*UTF8)\\p{script=Hani}+", input), Some((1, 7)))
+  assert_eq(find("(*UTF)[中-龥]+é", input), Some((1, 9)))
+  assert_eq(find("(*UCP)(*UTF)\\b\\w+\\b", input), Some((0, 9)))
+  assert_eq(find("(*UTF)\\w+", input), Some((0, 1)))
+  assert_eq(find("(*UTF)中文(?<=中文)é", input), Some((1, 9)))
+  assert_eq(find("(*UTF).{2}?", input), Some((0, 4)))
+  assert_eq(find("(*UTF).+?é", input), Some((0, 9)))
+  assert_eq(find("(*UTF)\\x{4e2d}文", input), Some((1, 7)))
+  assert_eq(find("(*UTF)\\N{U+4E2D}", input), Some((1, 4)))
+  assert_eq(find("(*UTF)\\p{Emoji}", @utf8.encode("a🦊b")), Some((1, 5)))
+  assert_eq(find("(*UTF)\\C", @utf8.encode("中")), Some((0, 1)))
+  assert_eq(find("(*UTF)\\x{1f98a}", @utf8.encode("🦊")), Some((0, 4)))
+  assert_true(invalid("(*UTF)\\x{d800}"))
+  assert_true(invalid("(*UTF)\\x{110000}"))
+  assert_true(invalid("\\x{100}"))
+}
+
+///|
+test "UTF and UCP use simple Unicode folds including variable byte lengths" {
+  assert_eq(find("(*UTF)^é+$", @utf8.encode("Éé"), flags="i"), Some((0, 4)))
+  assert_eq(
+    find("(*UTF)^(k)-\\1$", @utf8.encode("K-k"), flags="i"),
+    Some((0, 5)),
+  )
+  assert_eq(
+    find("(*UTF)^(k)-\\1$", @utf8.encode("k-K"), flags="i"),
+    Some((0, 5)),
+  )
+  assert_eq(
+    find("(*UTF)(*CASELESS_RESTRICT)^k", @utf8.encode("K"), flags="i"),
+    None,
+  )
+  assert_eq(
+    find("(*UTF)(*UCP)[[:alpha:]]+\\d+", @utf8.encode("π٣")),
+    Some((0, 4)),
+  )
+  assert_eq(find("(*UTF)\\p{scx=Hira}", @utf8.encode("ー")), Some((0, 3)))
+  assert_eq(find("(*UTF)\\p{sc=Hira}", @utf8.encode("ー")), None)
+}

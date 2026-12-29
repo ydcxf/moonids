@@ -26,6 +26,7 @@ priv struct Frame {
 ///|
 priv struct Machine {
   data : BytesView
+  utf : Bool
   groups : Map[String, Expr]
   start : Int32
   depth_limit : Int32
@@ -43,11 +44,6 @@ fn Machine::tick(self : Machine) -> Unit raise RegexError {
     raise Limit
   }
   self.remaining -= 1
-}
-
-///|
-fn is_word(b : Byte?, flags : Int32) -> Bool {
-  b is Some(c) && char_word(c.to_int(), flags)
 }
 
 ///|
@@ -71,41 +67,12 @@ fn Machine::anchor(
       ((flags & 32) == 0 && before_newline)
     'z' => at == n
     'Z' => at == n || before_newline
-    '<' =>
-      !is_word(self.data.get(at - 1), flags) &&
-      is_word(self.data.get(at), flags)
-    '>' =>
-      is_word(self.data.get(at - 1), flags) &&
-      !is_word(self.data.get(at), flags)
+    '<' => !self.is_word(self.previous(at), flags) && self.is_word(at, flags)
+    '>' => self.is_word(self.previous(at), flags) && !self.is_word(at, flags)
     _ =>
-      (
-        is_word(self.data.get(at - 1), flags) !=
-        is_word(self.data.get(at), flags)
-      ) ==
+      (self.is_word(self.previous(at), flags) != self.is_word(at, flags)) ==
       (ch == 'b')
   }
-}
-
-///|
-fn Machine::same(
-  self : Machine,
-  at : Int32,
-  a : Int32,
-  b : Int32,
-  ci : Bool,
-) -> Bool raise RegexError {
-  if b - a > self.data.length() - at {
-    return false
-  }
-  for i in 0..<(b - a) {
-    self.tick()
-    let x = self.data[a + i].to_int()
-    let y = self.data[at + i].to_int()
-    if x != y && (!ci || fold(x) != fold(y)) {
-      return false
-    }
-  }
-  true
 }
 
 ///|
@@ -148,18 +115,26 @@ fn Machine::run(
         }
       Evaluate(e) =>
         match e {
-          Atom(set) => {
-            if at == self.data.length() || !set.matches(self.data[at].to_int()) {
+          UnitByte => {
+            if at >= self.data.length() {
               continue
             }
             at += 1
           }
-          Anchor(ch, opts) => if !self.anchor(at, ch, opts) { continue }
-          Reference(slot, ci) => {
-            guard captures[slot] is Some((a, b)) && self.same(at, a, b, ci) else {
+          Atom(set) => {
+            let (cp, next) = self.point(at)
+            if cp < 0 || !set.matches(cp) {
               continue
             }
-            at += b - a
+            at = next
+          }
+          Anchor(ch, opts) => if !self.anchor(at, ch, opts) { continue }
+          Reference(slot, opts) => {
+            guard captures[slot] is Some((a, b)) &&
+              self.same(at, a, b, opts) is Some(next) else {
+              continue
+            }
+            at = next
           }
           Sequence(terms) =>
             for i = terms.length() - 1; i >= 0; i = i - 1 {
@@ -188,8 +163,9 @@ fn Machine::run(
             )
           }
           Look(body, positive, behind) => {
-            let result = if at >= behind {
-              self.run(body, at - behind, captures, level + 1)
+            let pos = self.back(at, behind)
+            let result = if pos >= 0 {
+              self.run(body, pos, captures, level + 1)
             } else {
               None
             }
@@ -209,7 +185,7 @@ fn Machine::run(
             at = r.at
             captures = r.captures
           }
-          Repeat(Atom(set), min, max, shortest) => {
+          Repeat(Atom(set), min, max, shortest) if !self.utf => {
             let begin = at
             while at < self.data.length() &&
                   at - begin < max &&
@@ -285,8 +261,14 @@ pub fn Pattern::search_counted(
   depth_limit : Int32,
 ) -> ((Int32, Int32)?, Int32) raise RegexError {
   guard from >= 0 && from <= data.length() else { return (None, 0) }
+  if self.utf {
+    ignore(@utf8.decode(data, ignore_bom=false)) catch {
+      _ => raise Syntax(from, "invalid UTF-8 subject")
+    }
+  }
   let machine : Machine = {
     data,
+    utf: self.utf,
     groups: self.groups,
     start: from,
     remaining: limit,
@@ -294,6 +276,9 @@ pub fn Pattern::search_counted(
   }
   let empty = Array::make(self.slots + 1, None)
   for at in from..<=data.length() {
+    if self.utf && at < data.length() && (data[at].to_int() & 0xc0) == 0x80 {
+      continue
+    }
     if machine.run(self.root, at, empty, 0) is Some(result) {
       return (Some((at, result.at)), limit - machine.remaining)
     }

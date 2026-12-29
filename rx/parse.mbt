@@ -10,12 +10,13 @@ pub(all) suberror RegexError {
 ///|
 priv enum Expr {
   Atom(CharSet)
+  UnitByte
   Anchor(Char, Int32)
   Sequence(Array[Expr])
   Branch(Array[Expr])
   Repeat(Expr, Int32, Int32, Bool)
   Capture(Int32, Expr)
-  Reference(Int32, Bool)
+  Reference(Int32, Int32)
   Look(Expr, Bool, Int32)
   Atomic(Expr)
   Conditional(Int32, Expr, Expr)
@@ -28,11 +29,12 @@ struct Pattern {
   groups : Map[String, Expr]
   slots : Int32
   anchored : Bool
+  utf : Bool
 }
 
 ///|
 priv struct Parser {
-  chars : Array[Char]
+  mut chars : Array[Char]
   names : Map[String, Int32]
   groups : Map[String, Expr]
   calls : Map[String, Int32]
@@ -152,13 +154,14 @@ fn Parser::reference(self : Parser, id : Int32) -> Expr raise RegexError {
   if id < 1 || id > self.slots {
     raise Syntax(self.pos, "unknown backreference")
   }
-  Reference(id, self.on('i'))
+  Reference(id, self.flags)
 }
 
 ///|
 fn Parser::escape(self : Parser) -> Expr raise RegexError {
   let c = self.take()
   match c {
+    'C' => UnitByte
     'A' | 'z' | 'Z' | 'b' | 'B' | 'G' => Anchor(c, self.flags)
     '1'..<='9' => {
       self.pos -= 1
@@ -198,7 +201,13 @@ fn Parser::atom(self : Parser, depth : Int32) -> Expr raise RegexError {
     '^' | '$' => Anchor(c, self.flags)
     '.' =>
       Atom({
-        parts: [if self.on('s') { Interval(0, 255) } else { Interval(10, 10) }],
+        parts: [
+          if self.on('s') {
+            Interval(0, 0x10ffff)
+          } else {
+            Interval(10, 10)
+          },
+        ],
         neg: !self.on('s'),
         flags: 0,
       })
@@ -311,10 +320,23 @@ pub fn compile(
     }
     p.flags = p.flags | flag(ch)
   }
-  while p.chars.length() >= p.pos + 6 &&
-        String::from_array(p.chars[p.pos:p.pos + 6]) == "(*UCP)" {
-    p.flags = p.flags | UCP
-    p.pos += 6
+  while p.peek() == Some('(') && p.chars.get(p.pos + 1) == Some('*') {
+    let start = p.pos
+    p.pos += 2
+    let tag = p.until(')')
+    match tag {
+      "UCP" => p.flags = p.flags | UCP
+      "UTF" | "UTF8" => p.flags = p.flags | UTF
+      "CASELESS_RESTRICT" => p.flags = p.flags | RESTRICT_CASE
+      _ => {
+        p.pos = start
+        break
+      }
+    }
+  }
+  let utf = (p.flags & UTF) != 0
+  if utf {
+    p.chars = [ for ch in source => ch ]
   }
   let root = p.expression(0)
   if p.peek() is Some(_) {
@@ -327,5 +349,5 @@ pub fn compile(
       raise Syntax(pos, "unknown subroutine '\{name}'")
     }
   }
-  { root, groups: p.groups, slots: p.slots, anchored: p.on('A'), }
+  { root, groups: p.groups, slots: p.slots, anchored: p.on('A'), utf, }
 }
