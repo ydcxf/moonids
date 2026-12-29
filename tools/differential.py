@@ -397,6 +397,23 @@ def host_probe(directory, args):
     print("Host/port probe: all 12 requests and 24 alerts agree in order")
 
 
+def regex_probe(directory, args):
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from regex_cases import add_cases
+    directory.mkdir()
+    c = Corpus(directory)
+    add_cases(c)
+    if args.generate_only:
+        c.write()
+        return
+    local, reference = inspect_both(c, args)
+    valid = compare(c, "MoonIDS (regex)", local)
+    if not compare(c, "Suricata (regex)", reference) or not valid:
+        raise SystemExit("Regex or HTTP buffer regression")
+    print(f"Regex probe: {len(c.rules)} rules, {len(c.cases)} cases, {len(c.expected)} alerts agree in order")
+
+
 def replay(directory, args):
     c = Corpus(directory)
     http_cases(c)
@@ -411,6 +428,7 @@ def replay(directory, args):
         raise SystemExit("Differential suite must contain at least 250 scenarios")
     if args.generate_only:
         c.write()
+        regex_probe(directory / "regex-probe", args)
         print(f"Wrote cases.rules, all.pcap, expected.json and per-scenario captures in {directory}")
         return
     print(execute([args.suricata, "-V"]).strip())
@@ -421,6 +439,7 @@ def replay(directory, args):
         raise SystemExit("Ordered (scenario, SID) sequences differ")
     print("PASS: exact SID, multiplicity, scenario and order agreement")
     host_probe(directory / "host-probe", args)
+    regex_probe(directory / "regex-probe", args)
 
 
 if __name__ == "__main__":
