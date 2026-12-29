@@ -74,3 +74,38 @@ jobs:
           echo 'Wasm release'
           moon run cmd/bench --target wasm --release
           wc -c _build/wasm/release/build/cmd/main/main.wasm
+
+  pinned:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PREFIX: ${{ github.workspace }}/_build/oracle-7.0.15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install MoonBit
+        run: |
+          curl -fsSL --retry 3 https://cli.moonbitlang.com/install/unix.sh -o "$RUNNER_TEMP/install.sh"
+          bash "$RUNNER_TEMP/install.sh"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Install offline reference dependencies
+        run: |
+          sudo apt-get update -qq -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends build-essential cbindgen libjansson-dev libpcap-dev libpcre2-dev libtool libyaml-dev pkg-config zlib1g-dev libcap-ng-dev libmagic-dev liblz4-dev libnss3-dev libnspr4-dev
+      - uses: actions/cache@v5
+        id: reference
+        with:
+          path: ${{ env.PREFIX }}
+          key: suricata-7.0.15-ubuntu24-${{ hashFiles('tools/build_suricata.sh') }}
+      - name: Build the verified upstream archive without installing a service
+        if: steps.reference.outputs.cache-hit != 'true'
+        run: bash tools/build_suricata.sh
+      - name: Replay the complete suite with Suricata 7.0.15
+        run: |
+          moon update
+          export LD_LIBRARY_PATH="$PREFIX/lib:${LD_LIBRARY_PATH:-}"
+          "$PREFIX/bin/suricata" -V | grep -F 'version 7.0.15 '
+          for target in wasm native; do
+            python3 tools/differential.py --target "$target" --suricata "$PREFIX/bin/suricata" --config "$PREFIX/etc/suricata/suricata.yaml"
+          done
