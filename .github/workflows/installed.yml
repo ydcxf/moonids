@@ -10,22 +10,27 @@ on:
 permissions: {}
 jobs:
   consumer:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       # Deliberately omit checkout. Only the public package can provide MoonIDS.
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Install the toolchain on a fresh runner
-        run: |
-          curl -fsSL --retry 3 https://cli.moonbitlang.com/install/unix.sh -o "$RUNNER_TEMP/install.sh"
-          bash "$RUNNER_TEMP/install.sh"
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Configure Visual C++ for the Native backend
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+      - name: Install the stable MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
       - name: Create the standalone example from docs/local-module.md
+        shell: bash
         run: |
-          mkdir "$RUNNER_TEMP/consumer"
-          cd "$RUNNER_TEMP/consumer"
+          mkdir consumer
+          cd consumer
           cat > moon.mod <<'END'
           name = "sample/consumer"
 
@@ -61,11 +66,35 @@ jobs:
             }
           }
           END
+          cat > installed_wbtest.mbt <<'END'
+          ///|
+          test "ACCEPT ends a match inside an atomic group" {
+            let rules = @moonids.load(
+              "alert udp any any -> any 9001 (pcre:\"/^(?>Book(*ACCEPT))Z$/\"; sid:9;)",
+              @moonids.Variables::empty(),
+            )
+            guard rules.engine is Some(engine) else { fail("rule did not compile") }
+            let p : @moonids.Packet = {
+              timestamp: "2026-01-01T00:00:00Z",
+              protocol: Udp,
+              src_ip: "192.0.2.10",
+              src_port: Some(50001),
+              dest_ip: "198.51.100.20",
+              dest_port: Some(9001),
+              payload: b"Book",
+            }
+            guard engine.inspect(p) is [hit] else { fail("expected one match") }
+            assert_eq(hit.sid, 9U)
+            assert_eq(hit.matches, [{ start: 0, end: 4, }])
+            assert_true(engine.inspect({ ..p, payload: b"List", }).is_empty())
+          }
+          END
       - name: Resolve the unpinned public dependency without a Mooncakes login
         env:
           EXPECTED: ${{ inputs.version }}
+        shell: bash
         run: |
-          cd "$RUNNER_TEMP/consumer"
+          cd consumer
           test ! -e .mooncakes
           test ! -e "$HOME/.moon/credentials.json"
           moon version --all
@@ -73,12 +102,16 @@ jobs:
           moon add ydcxf/moonids
           grep -F "\"ydcxf/moonids@$EXPECTED\"" moon.mod
           test -f .mooncakes/ydcxf/moonids/moon.mod
+      - name: Run the atomic ACCEPT regression from the installed package
+        working-directory: consumer
+        run: moon test --target all --deny-warn
       - name: Check normalized HTTP alerts on the four installed backends
+        shell: bash
         run: |
-          cd "$RUNNER_TEMP/consumer"
+          cd consumer
           for target in native wasm wasm-gc js; do
             moon check --target "$target" --deny-warn
-            sid=$(moon run . --target "$target" --release)
+            sid=$(moon run . --target "$target" --release | tr -d '\r')
             printf '%s returned SID %s\n' "$target" "$sid"
             test "$sid" = 7
           done
