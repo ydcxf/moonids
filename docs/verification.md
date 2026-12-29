@@ -1,6 +1,6 @@
 # 如何复核结果
 
-以下数据对应 [dfb0d8b](https://github.com/ydcxf/moonids/tree/dfb0d8b) 和 [同一次 GitHub Actions 运行](https://github.com/ydcxf/moonids/actions/runs/52484868456)。规则覆盖、告警对照和吞吐量分别回答三个问题，使用的输入各不相同。
+告警对照和性能数据来自 [e407187](https://github.com/ydcxf/moonids/tree/e407187) 的 [GitHub Actions 运行](https://github.com/ydcxf/moonids/actions/runs/52531283727)。公开规则覆盖率另用下文标明的本地快照测量。
 
 ## 1. 公开规则能读入多少
 
@@ -57,8 +57,8 @@ python3 tools/differential.py --target native
 | --- | --- | --- |
 | 主对照 | 696 个场景、62 条规则、5,172 帧 | 423 条告警，61 个不同 SID，逐项一致 |
 | Host 与显式端口 | 12 个 HTTP 请求及对应响应 | 24 条告警，逐项一致 |
-| 正则与旧版 HTTP 修饰符 | 41 条规则、84 个场景 | 42 条告警，逐项一致 |
-| 合计 | 792 个场景 | 489 条告警，逐项一致 |
+| 正则与旧版 HTTP 修饰符 | 42 条规则、86 个场景 | 43 条告警，逐项一致 |
+| 合计 | 794 个场景 | 490 条告警，逐项一致 |
 
 主对照包含 HTTP 请求和响应、DNS、TCP / UDP 二进制数据、TLS 握手、流标志和按源地址计数的限频。存在只置位、无告警的规则。另行测试 Host 是为了固定大小写和绝对 URI 的差异。Ubuntu 24.04 CI 用系统 Suricata 7.0.3 分别对照 Native、Wasm、Wasm-GC 和 JavaScript，并用[校验过的 7.0.15 源码包](../tools/build_suricata.sh) 另行构建参照程序，对照 Native 和 Wasm。Windows 上也用 Suricata 7.0.15 实跑了 Wasm 版。
 
@@ -66,7 +66,7 @@ python3 tools/differential.py --target native
 
 ## 3. 编译与扫描耗时
 
-[基准程序](../cmd/bench/main.mbt) 在同一台 Ubuntu 24.04 x86-64 GitHub runner 上用 release 模式依次运行，CPU 为 Intel Xeon 6975P-C。工具链为 `moonc v1.0.0-rc3+59b6157b9`。所有时间取预热后 5 批的中位数。
+[基准程序](../cmd/bench/main.mbt) 在同一台 Ubuntu 24.04 x86-64 GitHub runner 上用 release 模式依次运行，CPU 为 AMD EPYC 7763。工具链为 `moonc v1.0.0-rc3+59b6157b9`。所有时间取预热后 5 批的中位数。
 
 ```sh
 moon run cmd/bench --target native --release
@@ -77,12 +77,12 @@ wc -c _build/wasm/release/build/cmd/main/main.wasm
 
 | 后端 | 载入与编译 1,000 条规则 | 扫描吞吐量 | 5 批扫描原始耗时（毫秒） |
 | --- | ---: | ---: | --- |
-| Native | 8.5 ms | 257,731 包/秒 | 194, 194, 195, 194, 195 |
-| Wasm | 21.7 ms | 119,617 包/秒 | 435, 418, 415, 436, 412 |
+| Native | 13.2 ms | 161,812 包/秒 | 315, 309, 316, 307, 309 |
+| Wasm | 33.3 ms | 77,399 包/秒 | 688, 665, 643, 646, 640 |
 
-- 每批加载同一份规则文本 10 次，包含语法解析、规则编译和预筛选索引构建。原始批耗时分别为 `84,85,85,85,85` 和 `244,220,217,215,215` 毫秒。
+- 每批加载同一份规则文本 10 次，包含语法解析、规则编译和预筛选索引构建。原始批耗时分别为 `127,125,174,171,132` 和 `367,336,333,318,321` 毫秒。
 - 每批扫描 50,000 个 128 字节 HTTP 请求，按 25% 命中率构造。检查每条命中的 SID 和总数 12,500。计时包含报文解码和匹配，排除样本构造、磁盘读写与 JSON 序列化。
-- 未压缩的完整命令行 `main.wasm` 为 573,145 字节。这里测的是 1,000 条固定路由规则，不能把结果套用到 ET Open、真实线上流量或其他 CPU。CI 对结果正确性做断言，对执行时间只记录实测值。
+- 未压缩的完整命令行 `main.wasm` 为 573,397 字节。这里测的是 1,000 条固定路由规则，不能把结果套用到 ET Open、真实线上流量或其他 CPU。CI 对结果正确性做断言，对执行时间只记录实测值。
 
 ## 4. 浏览器本地复现
 
@@ -96,4 +96,4 @@ python3 -m http.server 8437 --bind 127.0.0.1 --directory _build/site
 
 打开 [本地调试台](http://127.0.0.1:8437/) 或 [GitHub Pages](https://ydcxf.github.io/moonids/)。依次检查 HTTP 路径、UDP 跳转、中文正则和未命中排查。单次输入是一条规则和一份发往服务端的报文，限制为 4,096 和 8,192 字节。每次运行重新建引擎，多报文的流状态请通过命令行验证。
 
-页面通过独立 Worker 调用 [MoonBit 导出函数](../cmd/web/bridge.mbt)。[自动化检查](../tools/test_web.mjs) 读取编译后的 Wasm，验证正反例、实际缓冲区、UTF-8 字节位置、二进制输入和错误处理。主分支两个验证任务都通过后才会部署网页。
+页面通过独立 Worker 调用 [MoonBit 导出函数](../cmd/web/bridge.mbt)。[自动化检查](../tools/test_web.mjs) 读取编译后的 Wasm，验证正反例、实际缓冲区、UTF-8 字节位置、二进制输入和错误处理。主分支的三系统测试、常规检查和固定版本对照全部通过后才会部署网页。

@@ -157,18 +157,20 @@ python3 tools/test_cli.py
 python3 tools/test_et_coverage.py
 ```
 
-[GitHub Actions](.github/workflows/ci.yml) 还检查生成的公共接口、README 同步、Native、Wasm、Wasm-GC 和 JavaScript 四个后端的测试，以及 CLI 示例、Suricata 对照、浏览器模块和性能基准。基准运行记录见 [dfb0d8b 的 CI 日志](https://github.com/ydcxf/moonids/actions/runs/52484868456)，命令、样本和批次耗时见[复核指南](docs/verification.md)。
+[GitHub Actions](.github/workflows/ci.yml) 在 Linux、Windows 和 macOS 上检查代码与格式，运行 Native、Wasm、Wasm-GC 和 JavaScript 的调试版和发布版测试，构建 CLI 并核对示例告警。Linux 还检查公共接口、README 同步、Suricata 和 PCRE2 对照、浏览器模块和性能基准。基准运行记录见 [e407187 的 CI 日志](https://github.com/ydcxf/moonids/actions/runs/52531283727)，命令、样本和批次耗时见[复核指南](docs/verification.md)。
+
+发布后可手动运行[公开安装验证](.github/workflows/installed.yml)。三个系统都从空目录执行 `moon add ydcxf/moonids`，核对自动解析的版本、HTTP 示例输出及原子组内 `(*ACCEPT)` 的匹配区间。
 
 - **规则检查** 本地 ET Open 快照共 52 个文件，53,268 条活跃规则全部解析，52,561 条编译成功（98.67%），706 条含未支持特性，1 条因选项分隔不明确被拒。编译成功不保证与 Suricata 的检测结果相同。
-- **告警对照** 主测试用 62 条自制规则回放 696 组场景、5,172 帧，得到 423 条告警。另外 12 组 Host 测试产生 24 条告警，84 组正则测试产生 42 条。合计 792 个场景、489 条告警，场景、SID、次数和顺序与 Suricata 7.0.3 和 7.0.15 一致。
-- **正则复核** 四个后端各通过 360 项常规测试。另用 PCRE2 10.45 对每个后端做了 1,178 次匹配区间对照。测试数据和运行方式见[复核表](docs/pcre2.md)。
+- **告警对照** 主测试用 62 条自制规则回放 696 组场景、5,172 帧，得到 423 条告警。另外 12 组 Host 测试产生 24 条告警，86 组正则测试产生 43 条。合计 794 个场景、490 条告警，场景、SID、次数和顺序与 Suricata 7.0.3 和 7.0.15 一致。
+- **正则复核** 四个后端各通过 363 项常规测试。另用 PCRE2 10.45 对每个后端做了 1,444 次匹配区间对照。测试数据和运行方式见[复核表](docs/pcre2.md)。
 
 | 后端 | 载入并编译 1,000 条规则 | 扫描 128 字节 HTTP 请求 | CLI 体积 |
 | --- | ---: | ---: | ---: |
-| Native | 8.5 ms | 257,731 包/秒 | 未测 |
-| Wasm | 21.7 ms | 119,617 包/秒 | 573,145 字节 |
+| Native | 13.2 ms | 161,812 包/秒 | 未测 |
+| Wasm | 33.3 ms | 77,399 包/秒 | 573,397 字节 |
 
-基准环境为 Ubuntu 24.04、Intel Xeon 6975P-C。每批 50,000 个合成请求，命中率 25%，取预热后 5 批中位数。这是固定路由规则的结果，未计文件读写和 JSON 输出。
+基准环境为 Ubuntu 24.04、AMD EPYC 7763。每批 50,000 个合成请求，命中率 25%，取预热后 5 批中位数。这是固定路由规则的结果，未计文件读写和 JSON 输出。
 
 ## 许可证与参考
 
