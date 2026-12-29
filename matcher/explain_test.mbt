@@ -109,3 +109,22 @@ test "limit is per rule, is observable, and resets for each packet" {
   ignore(e.inspect(packet(b"z")))
   assert_eq(e.limited_sids(), [])
 }
+
+///|
+test "O opts out of a local regex cap but cannot override the rule budget" {
+  let regular = test_rule("pcre:\"/Book/\";")
+  let relaxed = test_rule("pcre:\"/Book/O\";")
+  let low = @matcher.Engine::from_rules([regular], regex_limit=2)
+  assert_true(low.inspect(packet(b"Book")).is_empty())
+  assert_eq(low.limited_sids(), [7U])
+  let ok = @matcher.Engine::from_rules([relaxed], regex_limit=2)
+  assert_eq(ok.inspect(packet(b"Book")).length(), 1)
+  assert_true(ok.limited_sids().is_empty())
+  let hard = @matcher.Engine::from_rules(
+    [relaxed],
+    match_limit=2,
+    regex_limit=1,
+  )
+  assert_true(hard.inspect(packet(b"Book")).is_empty())
+  assert_eq(hard.limited_sids(), [7U])
+}

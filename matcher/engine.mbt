@@ -9,6 +9,7 @@ struct Engine {
   timed : Bool
   stateful : Bool
   flow_limit : Int32
+  regex_limit : Int32
   match_limit : Int32
   depth_limit : Int32
   limited : Array[UInt32]
@@ -19,6 +20,7 @@ pub fn Engine::from_rules(
   rules : ArrayView[CompiledRule],
   flow_limit~ : Int32 = 65536,
   match_limit~ : Int32 = 350000,
+  regex_limit~ : Int32 = 2147483647,
   depth_limit~ : Int32 = 64,
 ) -> Engine {
   let patterns : Map[String, Array[@prefilter.Pattern]] = Map([])
@@ -55,6 +57,7 @@ pub fn Engine::from_rules(
     stateful: rules.any(r => r.flow.uses_state()),
     flow_limit: flow_limit.max(1),
     match_limit: match_limit.max(1),
+    regex_limit: regex_limit.max(1),
     depth_limit: depth_limit.max(1),
     limited: [],
   }
@@ -182,6 +185,7 @@ fn Engine::scan_resolved(
         },
         self.match_limit,
         self.depth_limit,
+        regex_limit=self.regex_limit,
       )
       let finding = rule.inspect_one(event, protocol, src, dest, bits, ctx)
       if ctx.stopped {

@@ -4,6 +4,7 @@ priv struct Regex {
   pattern : @rx.Pattern
   negated : Bool
   relative : Bool
+  override_limit : Bool
   buffer : String?
 }
 
@@ -41,6 +42,7 @@ fn regex_value(token : @rules.Token) -> Regex raise @rx.RegexError {
   let flags = StringBuilder()
   let mut buffer = None
   let mut relative = false
+  let mut override_limit = false
   for c in source[end + 1:] {
     if regex_flag(c) is Some(name) {
       if buffer is Some(_) {
@@ -51,6 +53,7 @@ fn regex_value(token : @rules.Token) -> Regex raise @rx.RegexError {
       match c {
         'R' => relative = true
         'B' => ()
+        'O' => override_limit = true
         'i' | 's' | 'm' | 'x' | 'A' | 'E' | 'G' => flags.write_char(c)
         _ => raise @rx.Unsupported(end, "modifier \{c}")
       }
@@ -62,6 +65,7 @@ fn regex_value(token : @rules.Token) -> Regex raise @rx.RegexError {
     pattern,
     negated: text.has_prefix("!") || inner.has_prefix("!"),
     relative,
+    override_limit,
     buffer,
   }
 }
@@ -105,7 +109,13 @@ fn Regex::search(
   let (result, cost) = self.pattern.search_counted(
     data[base:],
     (from - base).max(0),
-    ctx.left,
+    // O may relax only the optional per-expression limit. The caller's
+    // packet budget and any in-pattern limits always remain in force.
+    if self.override_limit {
+      ctx.left
+    } else {
+      ctx.left.min(ctx.regex_limit)
+    },
     ctx.depth,
   ) catch {
     _ => {

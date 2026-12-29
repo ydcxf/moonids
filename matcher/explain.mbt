@@ -4,6 +4,7 @@ priv struct Evaluation {
   steps : Array[String]?
   mut left : Int32
   depth : Int32
+  regex_limit : Int32
   mut stopped : Bool
 }
 
@@ -12,8 +13,9 @@ fn evaluation(
   lines : Array[String]?,
   limit : Int32,
   depth : Int32,
+  regex_limit~ : Int32 = 350000,
 ) -> Evaluation {
-  { steps: lines, left: limit, depth, stopped: false, }
+  { regex_limit, steps: lines, left: limit, depth, stopped: false, }
 }
 
 ///|

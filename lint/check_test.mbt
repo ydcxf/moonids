@@ -122,7 +122,7 @@ test "inventory counts shared and unsupported features separately" {
 
 ///|
 test "unsupported regex and reassembly modes skip the whole signature" {
-  for opts in ["pcre:\"/a/O\";", "flow:only_stream;", "byte_test:1,=,2,3,dce;"] {
+  for opts in ["pcre:\"/a/q\";", "flow:only_stream;", "byte_test:1,=,2,3,dce;"] {
     let r = examine("sid:8; content:\"demo\"; \{opts}")
     assert_true(r.issues[0].level is Unsupported)
     assert_true(r.can_run(skip_unsupported=true))

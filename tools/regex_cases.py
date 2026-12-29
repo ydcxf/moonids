@@ -3,6 +3,10 @@
 
 def add_cases(c):
     cases = [
+        ("limit_override", r'pcre:"/^Book7$/O";', [b"Book7"], [b"Book8"]),
+        ("anchored", r'pcre:"/Book/A";', [b"Book7"], [b"xBook7"]),
+        ("end_only", r'pcre:"/Book$/E";', [b"Book"], [b"Book\n"]),
+        ("ungreedy", r'pcre:"/Bo+/G"; content:"o"; within:1;', [b"Book"], [b"Bok"]),
         ("positive_lookahead", r'pcre:"/Book(?=7)/";', [b"Book7"], [b"Book8"]),
         ("negative_lookahead", r'pcre:"/Book(?!7)/";', [b"Book8"], [b"Book7"]),
         ("positive_lookbehind", r'pcre:"/(?<=Book)7/";', [b"Book7"], [b"List7"]),
