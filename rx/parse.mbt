@@ -21,7 +21,8 @@ priv enum Expr {
   Repeat(Expr, Int32, Int32, Bool)
   Capture(Int32, Expr)
   Reference(Int32, Int32)
-  Look(Expr, Bool, Int32)
+  Look(Expr, Bool, Array[(Expr, Int32, Int32)], Bool)
+  EndAt(Int32)
   Atomic(Expr)
   Conditional(Int32, Expr, Expr)
   Call(String)
@@ -44,6 +45,8 @@ priv struct Parser {
   names : Map[String, Int32]
   groups : Map[String, Expr]
   calls : Map[String, Int32]
+  mut sizing_left : Int32
+  mut assertions : Int32
   mut slots : Int32
   mut pos : Int32
   mut flags : Int32
@@ -168,7 +171,12 @@ fn Parser::escape(self : Parser) -> Expr raise RegexError {
   let c = self.take()
   match c {
     'C' => UnitByte
-    'K' => ResetStart
+    'K' =>
+      if self.assertions > 0 {
+        raise Syntax(self.pos, "reset in assertion")
+      } else {
+        ResetStart
+      }
     'X' => Grapheme
     'R' => LineBreak
     'N' if self.peek() != Some('{') || self.chars.get(self.pos + 1) != Some('U') =>
@@ -313,6 +321,8 @@ pub fn compile(
       for b in bytes => b.to_char()
     ],
     modes: modes(),
+    sizing_left: 65536,
+    assertions: 0,
     pos: 0,
     names: Map([]),
     groups: Map([]),

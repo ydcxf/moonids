@@ -3,6 +3,7 @@
 /// on the host stack. Lookaround and atomic groups share the caller's budget.
 priv enum Task {
   Evaluate(Expr)
+  Rewind(Int32)
   Finish(Int32, Int32)
   Continue(Expr, Int32, Int32, Bool, Int32)
   Retry(Int32, Int32)
@@ -89,6 +90,7 @@ fn Machine::run(
     let mut captures = frame.captures
     let mut level = frame.depth
     match task {
+      Rewind(cursor) => at = cursor
       Finish(slot, begin) => {
         captures = captures.copy()
         captures[slot] = Some((begin, at))
@@ -175,19 +177,30 @@ fn Machine::run(
               push(Restore(captures), tail),
             )
           }
-          Look(body, positive, behind) => {
-            let pos = self.back(at, behind)
-            let result = if pos >= 0 {
-              self.run(body, pos, captures, level + 1)
-            } else {
-              None
-            }
-            if result is Some(r) {
-              if !positive {
-                continue
+          EndAt(expected) => if at != expected { continue }
+          Look(body, positive, variants, reenter) => {
+            let paths = self.assertion_paths(at, body, variants)
+            if reenter {
+              for i = paths.length() - 1; i >= 0; i = i - 1 {
+                let (pos, expr) = paths[i]
+                work.push({
+                  ..frame,
+                  at: pos,
+                  todo: push(Evaluate(expr), push(Rewind(at), tail)),
+                })
               }
-              captures = r.captures
-            } else if positive {
+              continue
+            }
+            let mut ok = false
+            for path in paths {
+              let (pos, expr) = path
+              if self.run(expr, pos, captures, level + 1) is Some(r) {
+                ok = true
+                captures = r.captures
+                break
+              }
+            }
+            if positive != ok {
               continue
             }
           }

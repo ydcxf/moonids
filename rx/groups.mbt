@@ -1,37 +1,4 @@
 ///|
-fn width(expr : Expr) -> Int32? {
-  match expr {
-    Atom(_) | Dot => Some(1)
-    Anchor(_, _) | Look(_, _, _) => Some(0)
-    Capture(_, e) | Atomic(e) => width(e)
-    Sequence(terms) => {
-      let mut n = 0
-      for term in terms {
-        guard width(term) is Some(k) && k <= 65535 - n else { return None }
-        n += k
-      }
-      Some(n)
-    }
-    Branch(terms) => {
-      let first = width(terms[0])
-      for term in terms[1:] {
-        if width(term) != first {
-          return None
-        }
-      }
-      first
-    }
-    Repeat(e, min, max, _) if min == max => {
-      guard width(e) is Some(len) && len.to_int64() * min.to_int64() <= 65535 else {
-        return None
-      }
-      Some(min * len)
-    }
-    _ => None
-  }
-}
-
-///|
 fn Parser::call(self : Parser, name : String) -> Expr {
   self.calls[name] = self.pos
   Call(name)
@@ -48,15 +15,50 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
   let mut commit_group = false
   let mut assertion = None
   let mut behind = false
-  if self.eat('?') {
+  let mut reenter = false
+  if self.eat('*') {
+    capture = false
+    let name = self.until(':')
+    match name {
+      "atomic" => commit_group = true
+      "pla" | "positive_lookahead" => assertion = Some(true)
+      "nla" | "negative_lookahead" => assertion = Some(false)
+      "plb" | "positive_lookbehind" => {
+        assertion = Some(true)
+        behind = true
+      }
+      "nlb" | "negative_lookbehind" => {
+        assertion = Some(false)
+        behind = true
+      }
+      "napla" | "non_atomic_positive_lookahead" => {
+        assertion = Some(true)
+        reenter = true
+      }
+      "naplb" | "non_atomic_positive_lookbehind" => {
+        assertion = Some(true)
+        reenter = true
+        behind = true
+      }
+      _ => raise Unsupported(self.pos, "unknown assertion")
+    }
+  } else if self.eat('?') {
     capture = false
     match self.take() {
       ':' => ()
       '>' => commit_group = true
+      '*' => {
+        reenter = true
+        assertion = Some(true)
+      }
       '=' => assertion = Some(true)
       '!' => assertion = Some(false)
       '<' =>
-        if self.peek() is Some('=' | '!') {
+        if self.eat('*') {
+          reenter = true
+          assertion = Some(true)
+          behind = true
+        } else if self.peek() is Some('=' | '!') {
           behind = true
           assertion = Some(self.take() == '=')
         } else {
@@ -132,19 +134,15 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
     }
   }
   let slot = self.slots
+  if assertion is Some(_) {
+    self.assertions += 1
+  }
   let body = self.expression(depth)
   self.expect(')')
   self.flags = saved
   if assertion is Some(positive) {
-    let n = if behind {
-      guard width(body) is Some(size) else {
-        raise Unsupported(self.pos, "lookbehind requires fixed width")
-      }
-      size
-    } else {
-      0
-    }
-    return Look(body, positive, n)
+    self.assertions -= 1
+    return self.look(body, positive, behind, reenter)
   }
   if capture {
     self.groups[slot.to_string()] = body
