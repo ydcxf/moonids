@@ -1,0 +1,10 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "ydcxf/moonids",
+  "ydcxf/moonids/lint",
+  "ydcxf/moonids/matcher",
+  "ydcxf/moonids/output",
+}
+
+pkgtype(kind: "foreign_library")

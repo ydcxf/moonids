@@ -1,0 +1,34 @@
+// Exercise the actual browser artifact, including repeat requests and UTF-8.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const bytes = readFileSync("_build/site/web.wasm");
+const mod = new WebAssembly.Module(bytes);
+assert.deepEqual(WebAssembly.Module.imports(mod), []);
+const wasm = new WebAssembly.Instance(mod).exports;
+
+function inspect(rule, payload, port = 80, transport = "TCP") {
+  const data = JSON.stringify({rule, port, transport, bytes: [...Buffer.from(payload)]});
+  wasm.reset();
+  for (const byte of Buffer.from(data)) wasm.send(byte);
+  const size = wasm.inspect_packet();
+  return JSON.parse(Buffer.from(Array.from({length: size}, (_, i) => wasm.byte_at(i))));
+}
+
+const rule = 'alert http any any -> any 80 (msg:"Book lookup"; http.uri; content:"/books/"; pcre:"/^[0-9]{2}/R"; sid:1000001; rev:1;)';
+const hit = inspect(rule, "GET /%62ooks/42?lang=zh HTTP/1.1\r\nHost: books.test\r\n\r\n");
+assert.equal(hit.alerts[0].alert.signature_id, 1000001);
+assert.deepEqual(hit.regions, [
+  {buffer:"http.uri", start:0, end:7},
+  {buffer:"http.uri", start:7, end:9},
+]);
+assert.equal(Buffer.from(hit.buffers["http.uri"]).toString(), "/books/42?lang=zh");
+assert.equal(inspect(rule, "GET /books/X HTTP/1.1\r\nHost: books.test\r\n\r\n").alerts.length, 0);
+const udp = inspect('alert udp any any -> any 9001 (content:"MB"; startswith; byte_test:1,=,3,0,relative; byte_jump:1,0,relative; content:"!"; within:1; sid:2000003;)', [77,66,3,97,98,99,33], 9001, "UDP");
+assert.deepEqual(udp.regions.map(r => [r.start,r.end]), [[0,2],[6,7]]);
+const han = inspect('alert tcp any any -> any 80 (pcre:"/(*UTF)\\p{Han}+/"; sid:5;)', "A书架42");
+assert.deepEqual(han.regions, [{buffer:"payload",start:1,end:7}]);
+assert.ok(inspect("invalid","").issues.length);
+assert.ok(inspect(rule, "", 0).error);
+assert.ok(inspect(rule, "a".repeat(8193)).error);
+console.log("Browser Wasm OK, " + bytes.length + " bytes");
