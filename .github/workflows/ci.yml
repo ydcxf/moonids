@@ -109,6 +109,10 @@ jobs:
       - name: Build the verified upstream archive without installing a service
         if: steps.reference.outputs.cache-hit != 'true'
         run: bash tools/build_suricata.sh
+      - name: Compare match spans with the platform PCRE2 library
+        run: |
+          python3 tools/pcre2_compare.py --target native
+          python3 tools/pcre2_compare.py --target wasm
       - name: Replay the complete suite with Suricata 7.0.15
         run: |
           moon update

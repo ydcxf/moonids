@@ -1,0 +1,194 @@
+"""Compare exact group-zero spans against libpcre2-8, with no runtime FFI.
+
+Only Python loads the reference library. Generate MoonBit tests in a throwaway
+copy of the rx package, without modifying the checkout or the released module.
+"""
+
+import argparse
+import ctypes as c
+import ctypes.util
+import json
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--target", choices=["wasm", "native", "wasm-gc", "js"], default="wasm")
+parser.add_argument(
+    "--library", default=os.environ.get("PCRE_LIB") or ctypes.util.find_library("pcre2-8")
+)
+args = parser.parse_args()
+if not args.library:
+    parser.error("provide libpcre2-8 with --library")
+lib = c.CDLL(args.library)
+ptr, word, sp, addr = c.c_void_p, c.c_uint32, c.c_size_t, c.c_char_p
+
+
+def fn(name, res, *args):
+    f = getattr(lib, "pcre2_" + name + "_8")
+    f.restype = res
+    f.argtypes = args
+    return f
+
+
+compile = fn("compile", ptr, addr, sp, word, ptr, ptr, ptr)
+drop = fn("code_free", None, ptr)
+create = fn("match_data_create_from_pattern", ptr, ptr, ptr)
+release = fn("match_data_free", None, ptr)
+run = fn("match", c.c_int, ptr, addr, sp, sp, word, ptr, ptr)
+vec = fn("get_ovector_pointer", c.POINTER(sp), ptr)
+message = fn("get_error_message", c.c_int, c.c_int, addr, sp)
+
+
+def search(p, s=b"", start=0, flags=0):
+    if isinstance(p, str):
+        p = p.encode()
+    if isinstance(s, str):
+        s = s.encode()
+    err = c.c_int()
+    pos = sp()
+    obj = compile(p, len(p), flags, c.byref(err), c.byref(pos), None)
+    if not obj:
+        buffer = c.create_string_buffer(260)
+        message(err.value, buffer, 260)
+        return ("bad", pos.value, buffer.value.decode())
+    result = create(obj, None)
+    try:
+        n = run(obj, s, len(s), start, 0, result, None)
+        if n == -1:
+            return None
+        if n < 0:
+            return ("error", n)
+        return tuple(vec(result)[:2])
+    finally:
+        release(result)
+        drop(obj)
+
+
+def comparisons():
+    # Each expression has a targeted example in addition to shared near-misses.
+    examples = [
+        (r"^Book[[:digit:]]+$", "Book42"),
+        (r"^Book\p{L}+$", "BookA"),
+        (r"(?<!List)(?<=Book)\d", "Book7"),
+        (r"Book(?=7)(?!X)", "Book7"),
+        (r"(?i)book(?-i:A)", "BookA"),
+        (r"(?sx) Book . 7", "Book\n7"),
+        (r"^(Book|List)-\1$", "Book-Book"),
+        (r"(?<item>B.)\g<item>\k'item'", "BaBbBa"),
+        (r"(?J)^(?:(?<t>Book)|(?<t>List))\k<t>$", "ListList"),
+        (r"(?|(Book)|(List))-\g{-1}", "List-List"),
+        (r"^(?(DEFINE)(?<tag>[A-Z]+))(?&tag)$", "ABC"),
+        (r"(?+1)([A-Z])(?-1)", "ABC"),
+        (r"(?U)o+", "Book"),
+        (r"^Bo++(o|k)$", "Book"),
+        (r"^(?>cat|catalog)7$", "cat7"),
+        (r"\((?:[^()]|(?R))*\)", "(a(b)c)"),
+        (r"^(Book)?(?(1)7|8)$", "Book7"),
+        (r"^(?(?=(Book))\1|List)$", "Book"),
+        (r"^(?<t>(?(R&t)B|A(?&t)))$", "AB"),
+        (r"Bo\Kok", "Book"),
+        (r"(*CRLF)(?m)^List", "Book\r\nList"),
+        (r"(*ANYCRLF)a.b", "axb"),
+        (r"\R", "\r\n"),
+        (r"(*UTF)\X", "👩\u200d💻"),
+        (r"(*UTF)(*UCP)\w+", "书架42"),
+        (r"(*UTF)\p{sc:Han}+", "书架42"),
+        (r"(*UTF)(?i)k", "K"),
+        (r"(*UTF)\N{U+4E66}", "书"),
+        (r"Bo(*ACCEPT)X", "Book"),
+        (r"Book(*SKIP)(*F)|oo", "Book foo"),
+        (r"Bo(*MARK:m)ok(*SKIP:m)(*F)|o", "Book"),
+        (r"B(*COMMIT)x|o", "Book"),
+        (r"B(*PRUNE)x|B|o", "Book"),
+        (r"(?:B(*THEN)x|Book)", "Book"),
+        (r"(?xx)[a b]+", "a b"),
+        (r"\Q.a\E+", ".aaa"),
+        (r"\102\o{157}[\157]k\cJ", "Book\n"),
+        (r"(?*a(\w+))a\w*\1", "abab"),
+        (r"(?n)^(a)(?<tag>b)\1$", "abb"),
+        (r"[\x00-\x09]+", "a\x00\x04b"),
+        (r"(*BSR_ANYCRLF)\R", "\x0b"),
+        (r"(*NOTEMPTY)a*", "ba"),
+    ]
+    examples.extend(
+        [(r"(*UTF)^(*sr:.+)$", "漢カナあ"), (r"^(*asr:.+)k", "Book"), (r"B(?C1)o(?C'hello')ok", "Book")]
+    )
+    if version >= (10, 45):
+        examples.extend(
+            [
+                (r"^(?<tag>Book)-(*scs:(<tag>)Bo.k$)7$", "Book-7"),
+                (r"^(List)?(Book)(*scs:(1,2)B)$", "ListBook"),
+            ]
+        )
+    if version >= (10, 43):
+        examples.extend([(r"(?<=Bo{1,3})k", "Book"), (r"o{ , 2 }k", "Book"), (r"(*UTF)(?r)(?i)k", "K")])
+    if version >= (10, 45):
+        examples.extend([(r"(?[ [a-z] - [aeiou] ])+", "rhythm"), (r"(?[ [a-c] ^ [c-e] ])", "cd")])
+    for pattern, example in examples:
+        for subject in dict.fromkeys(
+            [
+                example,
+                "",
+                "Book",
+                "Book7",
+                "Boo",
+                "Book-List",
+                "List",
+                "catalog7",
+                "书架42",
+                "a b",
+                "Book\n7",
+                "Book-Book",
+                "B",
+                "8",
+                "foo",
+                "abc",
+                "Book foo",
+                "A字",
+                "1２",
+                "한漢",
+            ]
+        ):
+            yield pattern, subject
+
+
+def quote(s):
+    return json.dumps(s, ensure_ascii=False).replace(r"\b", r"\u0008").replace(r"\f", r"\u000c")
+
+
+version_text = c.create_string_buffer(128)
+fn("config", c.c_int, word, ptr)(11, version_text)
+version = tuple(map(int, version_text.value.decode().split()[0].split(".")))
+if version < (10, 42):
+    parser.error("requires PCRE2 10.42 or newer")
+with tempfile.TemporaryDirectory(prefix="moonids-regex-") as folder:
+    root = Path(folder)
+    (root / "moon.mod").write_text('name = "ydcxf/moonids"\nversion = "0.0.0"\n', encoding="utf8")
+    target = root / "rx"
+    target.mkdir()
+    for path in (ROOT / "rx").iterdir():
+        if path.name == "moon.pkg" or (path.suffix == ".mbt" and not path.name.endswith("test.mbt")):
+            shutil.copyfile(path, target / path.name)
+    tests = []
+    counts = set()
+    for i, (pattern, subject) in enumerate(comparisons()):
+        counts.add(pattern)
+        result = search(pattern, subject)
+        if result is not None and not isinstance(result[0], int):
+            raise ValueError((pattern, subject, result))
+        answer = "None" if result is None else f"Some({result})"
+        tests.append(
+            f'///|\ntest "reference {i}" {{\n  assert_eq(@rx.compile({quote(pattern)}).search(@utf8.encode({quote(subject)})), {answer})\n}}\n'
+        )
+    print(
+        f"PCRE2 {version_text.value.decode()}, {len(counts)} expressions, {len(tests)} byte span checks on {args.target}",
+        flush=True,
+    )
+    (target / "oracle_test.mbt").write_text("\n".join(tests), encoding="utf8")
+    run_tests = subprocess.run(["moon", "test", "rx", "--target", args.target, "--deny-warn"], cwd=root)
+    if run_tests.returncode:
+        raise SystemExit(run_tests.returncode)
