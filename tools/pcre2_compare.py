@@ -1,4 +1,4 @@
-"""Compare exact group-zero spans against libpcre2-8, with no runtime FFI.
+"""Compare all captured byte offsets and successful marks against libpcre2-8.
 
 Only Python loads the reference library. Generate MoonBit tests in a throwaway
 copy of the rx package, without modifying the checkout or the released module.
@@ -40,6 +40,8 @@ create = fn("match_data_create_from_pattern", ptr, ptr, ptr)
 release = fn("match_data_free", None, ptr)
 run = fn("match", c.c_int, ptr, addr, sp, sp, word, ptr, ptr)
 vec = fn("get_ovector_pointer", c.POINTER(sp), ptr)
+vec_count = fn("get_ovector_count", word, ptr)
+get_mark = fn("get_mark", addr, ptr)
 message = fn("get_error_message", c.c_int, c.c_int, addr, sp)
 
 
@@ -62,7 +64,14 @@ def search(p, s=b"", start=0, flags=0):
             return None
         if n < 0:
             return ("error", n)
-        return tuple(vec(result)[:2])
+        offsets = vec(result)
+        groups = [
+            None if i >= n or offsets[2 * i] == sp(-1).value
+            else tuple(offsets[2 * i : 2 * i + 2])
+            for i in range(vec_count(result))
+        ]
+        label = get_mark(result)
+        return groups, label.decode() if label is not None else None
     finally:
         release(result)
         drop(obj)
@@ -235,6 +244,51 @@ def comparisons():
         (r"^(Book)\g-01$", "BookBook"),
         (r"^(Book)(?-01)$", "BookBook"),
         (r"^(Book)\g<-1>$", "BookBook"),
+        (r"Book(*MARK:end)", "Book"),
+        (r"(?>(B)(*MARK:bo))ook", "Book"),
+        (r"^(?=(B)(*MARK:look))Book$", "Book"),
+        (r"(?!(X)(*MARK:negative))Book", "Book"),
+        (r"^(?(DEFINE)(?<sub>(B)(*MARK:in)))(?&sub)ook$", "Book"),
+        (r"B(*MARK:outer)(?>o(*MARK:in))ok", "Book"),
+        (r"B(*MARK:outer)(?=o(*MARK:in))ook", "Book"),
+        (r"B(*MARK:outer)(?!o(*MARK:fail)X)ook", "Book"),
+        (r"B(*PRUNE:cut)ook", "Book"),
+        (r"B(*THEN:cut)ook", "Book"),
+        (r"B(*COMMIT:cut)ook", "Book"),
+        (r"B(*SKIP:cut)ook", "Book"),
+        (r"B(*ACCEPT:end)ook", "Book"),
+        (r"B(*FAIL:end)|Book", "Book"),
+        (r"B(*:m)ook", "Book"),
+        (r"(*UTF)B(*MARK:书)ook", "Book"),
+        (r"(?<first>B)(?=(?<second>oo))(?<tail>ook)", "Book"),
+        (r"(?<opt>List)?(?<word>Book)(?<suffix>7)?", "Book"),
+        (r"(B(o(o)?)?k)+", "Book"),
+        (r"(B(oo(*ACCEPT))k)", "Book"),
+        (r"(?|(Bo)ok|(Li)st)", "Book"),
+        (r"(?<word>Bo)(?&word)?ok", "Book"),
+        (r"^(?:(B)|(Boo))k$", "Book"),
+        (r"^(?=(B(*MARK:a)))B(*SKIP:a)X|Book", "Book"),
+        (r"^(?>B(*MARK:a))o(*SKIP:a)X|Book", "Book"),
+        (r"^(?(DEFINE)(?<sub>B(*MARK:a)))(?&sub)o(*SKIP:a)X|Book", "Book"),
+        (r"B(*PRUNE:x)o(*SKIP:x)X|Book", "Book"),
+        (r"B(*THEN:x)o(*SKIP:x)X|Book", "Book"),
+        (r"B(*COMMIT:x)o(*SKIP:x)X|Book", "Book"),
+        (r"B(*MARK:x)(?>o(*SKIP:x)X)|Book", "Book"),
+        (r"B(*MARK:x)(?=o(*SKIP:x)X)|Book", "Book"),
+        (r"^(?(?=Bo(*MARK:y))Book|List)$", "Book"),
+        (r"B(*MARK:x)(?=(oo))ook", "Book"),
+        (r"B(*MARK:x)(?&sub)ok(?(DEFINE)(?<sub>o))", "Book"),
+        (r"B(*MARK:x)(?&sub)ok(?(DEFINE)(?<sub>o(*MARK:y)))", "Book"),
+        (r"B(*MARK:x)(?=o(*MARK:y))ook", "Book"),
+        (r"B(*MARK:x)(?=o(*MARK:y))o(*SKIP:y)X|Book", "Book"),
+        (r"B(*MARK:x)(?=o(*MARK:y))o(*SKIP:x)X|Book", "Book"),
+        (r"B(*MARK:x)(?>o(*MARK:y))o(*SKIP:y)X|Book", "Book"),
+        (r"B(*MARK:x)(?>o(*MARK:y))o(*SKIP:x)X|Book", "Book"),
+        (r"B(*MARK:x)(*ACCEPT)", "Book"),
+        (r"B(*MARK:x)(*ACCEPT:z)", "Book"),
+        (r"B(*MARK:x)(*PRUNE)ook", "Book"),
+        (r"(?J)^(?:(?<t>Book)|(?<t>List))\K(?<n>[0-9]+)$", "List42"),
+        (r"(*UTF)(?<title>书)(?<empty>)(?<extra>7)?", "A书"),
         (r"Bo(*ACCEPT)X", "Book"),
         # Immediate success crosses atomic groups but stays inside calls and assertions.
         (r"^(?>Book(*ACCEPT))Z$", "Book"),
@@ -394,6 +448,29 @@ def quote(s):
     ) + '"'
 
 
+CHECK_CAPTURES = """///|
+fn compare(
+  pattern : String,
+  subject : String,
+  expected : Array[(Int32, Int32)?]?,
+  mark : String?,
+) -> Unit raise {
+  let re = @rx.compile(pattern)
+  let data = @utf8.encode(subject)
+  let result = re.search_captures(data)
+  if expected is Some(groups) {
+    guard result is Some(hit) else { fail("expected a match") }
+    assert_eq(re.search(data), groups[0])
+    assert_eq(hit.to_array(), groups)
+    assert_eq(hit.mark(), mark)
+  } else {
+    assert_true(result is None)
+    assert_eq(re.search(data), None)
+  }
+}
+"""
+
+
 version_text = c.create_string_buffer(128)
 fn("config", c.c_int, word, ptr)(11, version_text)
 version = tuple(map(int, version_text.value.decode().split()[0].split(".")))
@@ -410,19 +487,27 @@ with tempfile.TemporaryDirectory(prefix="moonids-regex-") as folder:
     tests = []
     counts = set()
     seen = set()
+    slot_count = 0
     for i, (pattern, subject) in enumerate(comparisons()):
         if (pattern, subject) in seen:
             raise ValueError(("duplicate comparison", pattern, subject))
         seen.add((pattern, subject))
         counts.add(pattern)
         result = search(pattern, subject)
-        if result is not None and not isinstance(result[0], int):
-            raise ValueError((pattern, subject, result))
-        answer = "None" if result is None else f"Some({result})"
+        if result is None:
+            answer, mark = "None", "None"
+        else:
+            if not isinstance(result[0], list):
+                raise ValueError((pattern, subject, result))
+            groups, label = result
+            slot_count += len(groups) - 1
+            items = ["None" if span is None else f"Some({span})" for span in groups]
+            answer = "Some([" + ", ".join(items) + "])"
+            mark = "None" if label is None else "Some(" + quote(label) + ")"
         name = quote(f"reference {i} {pattern!r} on {subject!r}")
         tests.append(
             f'///|\ntest {name} {{\n'
-            f'  assert_eq(@rx.compile({quote(pattern)}).search(@utf8.encode({quote(subject)})), {answer})\n}}\n'
+            f'  compare({quote(pattern)}, {quote(subject)}, {answer}, {mark})\n}}\n'
         )
     spans = len(tests)
     for i, pattern in enumerate(invalid_patterns()):
@@ -437,10 +522,10 @@ with tempfile.TemporaryDirectory(prefix="moonids-regex-") as folder:
         )
     print(
         f"PCRE2 {version_text.value.decode()}, {len(counts)} expressions, {spans} byte span checks, "
-        f"{len(tests) - spans} compile rejections on {args.target}",
+        f"{slot_count} additional capture slots, {len(tests) - spans} compile rejections on {args.target}",
         flush=True,
     )
-    (target / "oracle_test.mbt").write_text("\n".join(tests), encoding="utf8")
+    (target / "oracle_test.mbt").write_text(CHECK_CAPTURES + "\n".join(tests), encoding="utf8")
     run_tests = subprocess.run(["moon", "test", "rx", "--target", args.target, "--deny-warn"], cwd=root)
     if run_tests.returncode:
         raise SystemExit(run_tests.returncode)

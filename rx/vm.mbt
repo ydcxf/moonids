@@ -29,6 +29,14 @@ priv struct Pending {
 }
 
 ///|
+/// A successful nested assertion or atomic group reports its last label,
+/// but SKIP can only jump to MARK positions on the current backtrack path.
+priv struct Marks {
+  targets : Map[String, Int32]
+  last : String?
+}
+
+///|
 priv struct Frame {
   at : Int32
   reported : Int32?
@@ -36,7 +44,7 @@ priv struct Frame {
   captures : Array[(Int32, Int32)?]
   depth : Int32
   called : String?
-  marks : Map[String, Int32]
+  marks : Marks
   choice : Int32
   accepted : Bool
 }
@@ -99,6 +107,7 @@ fn Machine::run(
   initial : Array[(Int32, Int32)?],
   depth : Int32,
   caller : String?,
+  inherited : Marks,
 ) -> RunResult raise RegexError {
   let work : Array[Frame] = [
     {
@@ -108,7 +117,7 @@ fn Machine::run(
       captures: initial,
       depth,
       called: caller,
-      marks: Map([]),
+      marks: inherited,
       choice: 0,
       accepted: false,
     },
@@ -182,22 +191,29 @@ fn Machine::run(
           Script(body) =>
             todo = push(Evaluate(body), push(VerifyScript(at), tail))
           Scan(keys, body) =>
-            match self.scan(keys, body, captures, level, called) {
-              Found(r) => captures = r.captures
+            match self.scan(keys, body, captures, level, called, marks) {
+              Found(r) => {
+                captures = r.captures
+                marks = { ..marks, last: r.marks.last, }
+              }
               Miss | Backtrack("THEN", _) => continue
               Backtrack(verb, dest) => todo = push(Cut(verb, dest), tail)
             }
-          Control(verb, label) =>
+          Control(verb, label) => {
+            if label != "" && verb != "SKIP" {
+              marks = { ..marks, last: Some(label), }
+            }
             match verb {
               "F" | "FAIL" => continue
               "ACCEPT" => accepted = true
               "MARK" | "" => {
-                marks = marks.copy()
-                marks[label] = at
+                let targets = marks.targets.copy()
+                targets[label] = at
+                marks = { ..marks, targets, }
               }
               _ => {
                 let dest = if verb == "SKIP" && label != "" {
-                  marks.get(label)
+                  marks.targets.get(label)
                 } else {
                   Some(at)
                 }
@@ -206,6 +222,7 @@ fn Machine::run(
                 }
               }
             }
+          }
           Dot => {
             if at >= self.data.length() || self.newline(at) > 0 {
               continue
@@ -277,8 +294,10 @@ fn Machine::run(
             let ok = match cond {
               Participates(key) => self.participating(key, captures) is Some(_)
               Asserts(expr) =>
-                if self.run(expr, at, captures, level + 1, called) is Found(r) {
+                if self.run(expr, at, captures, level + 1, called, marks)
+                  is Found(r) {
                   captures = r.captures
+                  marks = { ..marks, last: r.marks.last, }
                   true
                 } else {
                   false
@@ -332,9 +351,10 @@ fn Machine::run(
             let mut ok = false
             for path in paths {
               let (pos, expr) = path
-              match self.run(expr, pos, captures, level + 1, called) {
+              match self.run(expr, pos, captures, level + 1, called, marks) {
                 Found(r) => {
                   ok = true
+                  marks = { ..marks, last: r.marks.last, }
                   captures = r.captures
                   // A called group may reset the start inside a positive
                   // assertion. Direct resets in the assertion are invalid.
@@ -360,7 +380,7 @@ fn Machine::run(
             }
           }
           Atomic(body) =>
-            match self.run(body, at, captures, level + 1, called) {
+            match self.run(body, at, captures, level + 1, called, marks) {
               Miss => continue
               Backtrack(verb, dest) => todo = push(Cut(verb, dest), tail)
               Found(r) => {
@@ -368,6 +388,7 @@ fn Machine::run(
                   reported = r.reported
                 }
                 at = r.at
+                marks = { ..marks, last: r.marks.last, }
                 captures = r.captures
                 accepted = r.accepted
               }
@@ -482,6 +503,22 @@ pub fn Pattern::search_counted(
   limit : Int32,
   depth_limit : Int32,
 ) -> ((Int32, Int32)?, Int32) raise RegexError {
+  let (result, cost) = self.execute(data, from, limit, depth_limit)
+  let span = match result {
+    Some((at, frame)) => Some((frame.reported.unwrap_or(at), frame.at))
+    None => None
+  }
+  (span, cost)
+}
+
+///|
+fn Pattern::execute(
+  self : Pattern,
+  data : BytesView,
+  from : Int32,
+  limit : Int32,
+  depth_limit : Int32,
+) -> ((Int32, Frame)?, Int32) raise RegexError {
   guard from >= 0 && from <= data.length() else { return (None, 0) }
   if self.utf {
     ignore(@utf8.decode(data, ignore_bom=false)) catch {
@@ -502,6 +539,7 @@ pub fn Pattern::search_counted(
     depth_limit: depth_limit.min(128).min(self.modes.depth),
   }
   let empty = Array::make(self.slots + 1, None)
+  let initial : Marks = { targets: Map([]), last: None, }
   for at in from..<=data.length() {
     if at < machine.skip {
       continue
@@ -509,12 +547,8 @@ pub fn Pattern::search_counted(
     if self.utf && at < data.length() && (data[at].to_int() & 0xc0) == 0x80 {
       continue
     }
-    match machine.run(self.root, at, empty, 0, None) {
-      Found(result) =>
-        return (
-          Some((result.reported.unwrap_or(at), result.at)),
-          allowed - machine.remaining,
-        )
+    match machine.run(self.root, at, empty, 0, None, initial) {
+      Found(result) => return (Some((at, result)), allowed - machine.remaining)
       Backtrack("COMMIT", _) => break
       Backtrack("SKIP", dest) => machine.skip = dest
       _ => ()

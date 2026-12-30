@@ -40,11 +40,12 @@ fn Machine::scan(
   captures : Array[(Int32, Int32)?],
   depth : Int32,
   caller : String?,
+  marks : Marks,
 ) -> RunResult raise RegexError {
   for key in keys {
     if self.participating(key, captures) is Some((a, b)) {
       let child = { ..self, data: self.data[:b], start: a, }
-      let result = child.run(expr, a, captures, depth + 1, caller)
+      let result = child.run(expr, a, captures, depth + 1, caller, marks)
       self.remaining = child.remaining
       return result
     }
