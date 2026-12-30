@@ -147,3 +147,14 @@ test "retry after a lookbehind reset advances beyond the last attempt" {
   guard e.inspect(packet(b"BookBooz")) is [hit] else { fail("missing retry") }
   assert_eq(hit.matches, [{ start: 5, end: 7, }, { start: 7, end: 8, }])
 }
+
+///|
+test "relative retry after a UTF match resumes at a character boundary" {
+  let options = "pcre:\"/(*UTF)./\"; content:\"!\"; within:1;"
+  let e = @matcher.Engine::from_rules([test_rule(options)])
+  guard e.inspect(packet(b"\xe4\xb9\xa6\xe6\x9e\xb6!")) is [hit] else {
+    fail("missing second UTF match")
+  }
+  assert_eq(hit.matches, [{ start: 3, end: 6, }, { start: 6, end: 7, }])
+  assert_true(e.limited_sids().is_empty())
+}

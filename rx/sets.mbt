@@ -241,6 +241,24 @@ fn Parser::char_set(self : Parser) -> Expr raise RegexError {
     guard self.peek() is Some(c) else { break }
     if !quoted && c == ']' && !parts.is_empty() {
       self.pos += 1
+      // Complementary pairs such as [\s\S] are full wildcards.
+      if !neg && (self.flags & UTF) != 0 {
+        let mut lower = 0
+        let mut upper = 0
+        for part in parts {
+          if part is Special(k) {
+            let bit = 1 << (k.to_int() & 31)
+            if k is ('a'..<='z') {
+              lower = lower | bit
+            } else {
+              upper = upper | bit
+            }
+          }
+        }
+        if (upper & lower) != 0 {
+          return Atom({ parts: [Interval(0, 0x10ffff)], neg: false, flags: 0, })
+        }
+      }
       return Atom({ parts, neg, flags: self.flags, })
     }
     let item = self.class_item(quoted)

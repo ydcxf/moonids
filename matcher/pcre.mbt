@@ -138,7 +138,7 @@ fn Regex::search(
       // A lookbehind can also reset the start before the search cursor.
       // Retrying a later condition must always move the search forward.
       let retry = left.max(from)
-      let next = if retry < data.length() { Some(retry + 1) } else { None }
+      let next = self.pattern.next_start(data, retry)
       Some(found(state, left, b + base, next))
     }
     None if self.negated => Some(advance(state))

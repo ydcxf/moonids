@@ -169,3 +169,51 @@ test "quoted class range endpoints and literal hyphens in extended mode" {
   assert_eq(find("(?xx)[B - ]", b"-"), Some((0, 1)))
   assert_eq(find("(?xx)[\\Q B \\E]", b" "), Some((0, 1)))
 }
+
+///|
+test "UTF search rejects a split starting position and preserves byte offsets" {
+  let data = @utf8.encode("书架")
+  let utf = @rx.compile("(*UTF)\\G.")
+  assert_eq(utf.next_start(data, 0), Some(3))
+  assert_eq(utf.next_start(data, 1), Some(3))
+  assert_eq(utf.next_start(data, 3), Some(6))
+  assert_eq(utf.next_start(data, 6), None)
+  assert_eq(@rx.compile(".").next_start(data, 0), Some(1))
+  assert_eq(utf.search(data, from=3), Some((3, 6)))
+  assert_eq(utf.search(data, from=6), None)
+  for offset in [-1, 1, 2, 4, 5, 7] {
+    let rejected = try {
+      ignore(utf.search(data, from=offset))
+      false
+    } catch {
+      @rx.Syntax(pos, _) => pos == offset
+      _ => false
+    }
+    assert_true(rejected)
+  }
+}
+
+///|
+test "byte steps and wildcards can share one UTF subject" {
+  let data = @utf8.encode("书架")
+  assert_eq(find("(*UTF)^\\C.", data), Some((0, 3)))
+  assert_eq(find("(*UTF)^\\C(?s).", data), Some((0, 3)))
+  assert_eq(find("(*UTF)^\\C[\\s\\S]", data), Some((0, 3)))
+  assert_eq(find("(*UTF)^\\C\\D", data), Some((0, 2)))
+  assert_eq(find("(*UTF)^\\C..", data), Some((0, 6)))
+}
+
+///|
+test "UTF lookbehind traversal consumes the same budget as the match" {
+  let data = @utf8.encode("书书书书书书书书X")
+  let p = @rx.compile("(*UTF)(?<=书{1,8})X")
+  assert_eq(p.search(data, from=24), Some((24, 25)))
+  let limited = try {
+    ignore(p.search(data, from=24, limit=6))
+    false
+  } catch {
+    @rx.Limit => true
+    _ => false
+  }
+  assert_true(limited)
+}

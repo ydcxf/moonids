@@ -113,14 +113,13 @@ fn Machine::assertion_paths(
     // A fixed branch starts at exactly one offset and restores the cursor
     // on success. Only variable-width branches require an end-position test.
     let checked = if lo == hi { branch } else { Sequence([branch, EndAt(at)]) }
-    let mut width = hi
-    let mut start = self.back(at, width)
-    while start < 0 && width > lo {
-      self.tick()
-      width -= 1
-      start = self.back(at, width)
+    if at < lo {
+      continue
     }
-    while width >= lo && start >= 0 {
+    let (left, available) = self.back(at, hi)
+    let mut width = available
+    let mut start = left
+    while width >= lo {
       self.tick()
       paths.push((start, checked))
       if width == lo {

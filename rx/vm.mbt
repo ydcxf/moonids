@@ -250,7 +250,7 @@ fn Machine::run(
             if at >= self.data.length() || self.newline(at) > 0 {
               continue
             }
-            at = self.point(at).1
+            at = next_boundary(self.data, at, self.utf)
           }
           ResetStart => reported = Some(at)
           LineBreak => {
@@ -278,7 +278,20 @@ fn Machine::run(
             if cp < 0 || !set.matches(cp) {
               continue
             }
-            at = next
+            if self.utf && cp >= 128 && next == at + 1 && !set.neg {
+              // A literal still needs an encoded character boundary after
+              // \C. A full wildcard consumes the rest of the split character.
+              if set.parts is [Interval(lo, hi)] && lo == hi {
+                continue
+              }
+              at = if set.parts is [Interval(0, 0x10ffff)] {
+                next_boundary(self.data, at, true)
+              } else {
+                next
+              }
+            } else {
+              at = next
+            }
           }
           Anchor(ch, opts) => if !self.anchor(at, ch, opts) { continue }
           Reference(slot, opts) => {
@@ -543,8 +556,13 @@ fn Pattern::execute(
   depth_limit : Int32,
   callback : ((Callout) -> Int32)?,
 ) -> ((Int32, Frame)?, Int32) raise RegexError {
-  guard from >= 0 && from <= data.length() else { return (None, 0) }
+  guard from >= 0 && from <= data.length() else {
+    raise Syntax(from, "start offset outside subject")
+  }
   if self.utf {
+    if from < data.length() && (data[from].to_int() & 0xc0) == 0x80 {
+      raise Syntax(from, "start offset inside UTF-8 character")
+    }
     ignore(@utf8.decode(data, ignore_bom=false)) catch {
       _ => raise Syntax(from, "invalid UTF-8 subject")
     }

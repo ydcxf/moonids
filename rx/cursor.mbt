@@ -12,18 +12,51 @@ fn Machine::previous(self : Machine, at : Int32) -> Int32 {
 }
 
 ///|
-fn Machine::back(self : Machine, at : Int32, count : Int32) -> Int32 {
+/// Walk the available prefix once. A failed long lookbehind must not
+/// rescan every shorter prefix or escape the caller's work budget.
+fn Machine::back(
+  self : Machine,
+  at : Int32,
+  count : Int32,
+) -> (Int32, Int32) raise RegexError {
+  let max_width = count.min(at)
   if !self.utf {
-    return at - count
+    return (at - max_width, max_width)
   }
   let mut pos = at
-  for _ in 0..<count {
-    if pos <= 0 {
-      return -1
-    }
+  let mut width = 0
+  while width < max_width && pos > 0 {
+    self.tick()
     pos = self.previous(pos)
+    width += 1
+  }
+  (pos, width)
+}
+
+///|
+fn next_boundary(data : BytesView, at : Int32, utf : Bool) -> Int32 {
+  let mut pos = at + 1
+  if utf {
+    while pos < data.length() && (data[pos].to_int() & 0xc0) == 0x80 {
+      pos += 1
+    }
   }
   pos
+}
+
+///|
+/// Return the next possible search offset for overlapping matches. Byte
+/// mode advances one byte. UTF mode skips all remaining continuation bytes.
+pub fn Pattern::next_start(
+  self : Pattern,
+  data : BytesView,
+  at : Int32,
+) -> Int32? {
+  if at < 0 || at >= data.length() {
+    None
+  } else {
+    Some(next_boundary(data, at, self.utf))
+  }
 }
 
 ///|
@@ -36,11 +69,10 @@ fn Machine::point(
   let bytes = if original { self.original } else { self.data }
   guard bytes.get(at) is Some(byte) else { return (-1, at) }
   let code = byte.to_int()
-  if !self.utf || code < 128 {
+  // Only \C can leave a validated subject inside a multi-byte code point.
+  // Character predicates at that position inspect one code unit.
+  if !self.utf || code < 192 {
     return (code, at + 1)
-  }
-  if code < 192 {
-    return (-1, at + 1)
   }
   let length = if code < 224 { 2 } else if code < 240 { 3 } else { 4 }
   let mut cp = code & (127 >> length)
