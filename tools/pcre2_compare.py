@@ -186,6 +186,21 @@ def backtracking_examples():
             yield pattern.format(verb=verb), "Book"
 
 
+# PCRE2 documents undefined behavior if \C splits a UTF character. For
+# this class, 10.42 and 10.45 demonstrably return different end offsets.
+# Track these probes separately; do not count them as portable matches.
+BYTE_THEN_CLASS = r"(*UTF)^\C[\s\S]"
+SPLIT_UTF = ("书架", "书架42", "한漢")
+
+
+def probe_split_utf():
+    spans = [search(BYTE_THEN_CLASS, s) for s in SPLIT_UTF]
+    print(f"Nonportable split-UTF probes (excluded from totals): {spans}", flush=True)
+    end = {(10, 42): 2, (10, 45): 3}.get(version)
+    if end is not None and spans != [([(0, end)], None)] * len(SPLIT_UTF):
+        raise ValueError(("split-UTF behavior changed", version, spans))
+
+
 def comparisons():
     # Each expression has a targeted example in addition to shared near-misses.
     examples = [
@@ -425,7 +440,7 @@ def comparisons():
         (r"(*UTF)^\C\W", "书架"),
         (r"(*UTF)^\C\S", "书架"),
         (r"(*UTF)^\C[^X]", "书架"),
-        (r"(*UTF)^\C[\s\S]", "书架"),
+        (BYTE_THEN_CLASS, "书架"),
         (r"(*UTF)^\C\p{L}", "书架"),
         (r"(*UTF)^\C\R", "书架"),
         (r"(*UTF)^\C\N", "书架"),
@@ -540,6 +555,10 @@ def comparisons():
                 "한漢",
             ]
         ):
+            # Here \C must end on a character boundary. The original
+            # three subjects are checked unmodified in probe_split_utf().
+            if pattern == BYTE_THEN_CLASS and subject in SPLIT_UTF:
+                subject = "A" + subject
             yield pattern, subject
 
 
@@ -659,6 +678,7 @@ fn("config", c.c_int, word, ptr)(11, version_text)
 version = tuple(map(int, version_text.value.decode().split()[0].split(".")))
 if version < (10, 42):
     parser.error("requires PCRE2 10.42 or newer")
+probe_split_utf()
 with tempfile.TemporaryDirectory(prefix="moonids-regex-") as folder:
     root = Path(folder)
     (root / "moon.mod").write_text('name = "ydcxf/moonids"\nversion = "0.0.0"\n', encoding="utf8")

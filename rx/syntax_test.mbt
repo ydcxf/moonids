@@ -198,7 +198,13 @@ test "byte steps and wildcards can share one UTF subject" {
   let data = @utf8.encode("书架")
   assert_eq(find("(*UTF)^\\C.", data), Some((0, 3)))
   assert_eq(find("(*UTF)^\\C(?s).", data), Some((0, 3)))
-  assert_eq(find("(*UTF)^\\C[\\s\\S]", data), Some((0, 3)))
+  // Pin MoonIDS to the observed 10.45 outcome even where the reference
+  // versions disagree. The ASCII prefix restores a valid UTF boundary.
+  for s in ["书架", "书架42", "한漢"] {
+    let pattern = "(*UTF)^\\C[\\s\\S]"
+    assert_eq(find(pattern, @utf8.encode(s)), Some((0, 3)))
+    assert_eq(find(pattern, @utf8.encode("A" + s)), Some((0, 4)))
+  }
   assert_eq(find("(*UTF)^\\C\\D", data), Some((0, 2)))
   assert_eq(find("(*UTF)^\\C..", data), Some((0, 6)))
 }
