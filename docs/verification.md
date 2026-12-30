@@ -96,4 +96,6 @@ python3 -m http.server 8437 --bind 127.0.0.1 --directory _build/site
 
 打开 [本地调试台](http://127.0.0.1:8437/) 或 [GitHub Pages](https://ydcxf.github.io/moonids/)。依次检查 HTTP 路径、UDP 跳转、中文正则和未命中排查。单次输入是一条规则和一份发往服务端的报文，限制为 4,096 和 8,192 字节。每次运行重新建引擎，多报文的流状态请通过命令行验证。
 
-页面通过独立 Worker 调用 [MoonBit 导出函数](../cmd/web/bridge.mbt)。[自动化检查](../tools/test_web.mjs) 读取编译后的 Wasm，验证正反例、实际缓冲区、UTF-8 字节位置、二进制输入和错误处理。主分支的三系统测试、常规检查和固定版本对照全部通过后才会部署网页。
+页面通过独立 Worker 调用 [MoonBit 导出函数](../cmd/web/bridge.mbt)。[自动化检查](../tools/test_web.mjs) 读取编译后的 Wasm，验证正反例、实际缓冲区、UTF-8 字节位置、二进制输入和错误处理。还会用 `^(?>Book(*ACCEPT))Z$` 检查 `Book` 命中 `[0,4)`、`List` 未命中，去掉 `(*ACCEPT)` 后 `Book` 也不命中。
+
+主分支推送时，网页部署依赖 [Linux 与 Windows 工作流](../.github/workflows/ci.yml) 的跨平台测试、常规验证和固定版本对照。[macOS 工作流](../.github/workflows/macos.yml) 在同一次推送时独立运行，共用[跨平台检查步骤](../.github/workflows/portable.yml)。两个结果分别显示在 README 顶部。

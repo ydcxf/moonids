@@ -1,6 +1,6 @@
 # MoonIDS
 
-[![MoonIDS CI](https://github.com/ydcxf/moonids/actions/workflows/ci.yml/badge.svg)](https://github.com/ydcxf/moonids/actions/workflows/ci.yml) [![Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Linux + Windows](https://github.com/ydcxf/moonids/actions/workflows/ci.yml/badge.svg)](https://github.com/ydcxf/moonids/actions/workflows/ci.yml) [![macOS](https://github.com/ydcxf/moonids/actions/workflows/macos.yml/badge.svg)](https://github.com/ydcxf/moonids/actions/workflows/macos.yml) [![Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 MoonIDS 是用 MoonBit 写的离线 Suricata 规则检查与匹配库。给它一份规则和一组报文，可以查出哪些规则编译失败、哪些 SID 命中了报文，以及匹配的是哪一段字节。命令行读取 JSON 或经典 PCAP，库接口可以直接接收上游解码的报文。
 
@@ -157,7 +157,9 @@ python3 tools/test_cli.py
 python3 tools/test_et_coverage.py
 ```
 
-[GitHub Actions](.github/workflows/ci.yml) 在 Linux、Windows 和 macOS 上检查代码与格式，运行 Native、Wasm、Wasm-GC 和 JavaScript 的调试版和发布版测试，构建 CLI 并核对示例告警。Linux 还检查公共接口、README 同步、Suricata 和 PCRE2 对照、浏览器模块和性能基准。基准运行记录见 [e407187 的 CI 日志](https://github.com/ydcxf/moonids/actions/runs/52531283727)，命令、样本和批次耗时见[复核指南](docs/verification.md)。
+[Linux 与 Windows](.github/workflows/ci.yml) 和 [macOS](.github/workflows/macos.yml) 在主分支推送和拉取请求时分别运行。三个系统[共用同一套检查](.github/workflows/portable.yml)，覆盖代码与格式检查、Native、Wasm、Wasm-GC 和 JavaScript 的调试版与发布版测试、CLI 构建及示例告警。
+
+Linux 还检查公共接口、README 同步、Suricata 和 PCRE2 对照、浏览器模块和性能基准。Linux 与 Windows 工作流中的所有检查通过后会部署网页，macOS 的结果在页面顶部单独显示。基准运行记录见 [e407187 的 CI 日志](https://github.com/ydcxf/moonids/actions/runs/52531283727)，命令、样本和批次耗时见[复核指南](docs/verification.md)。
 
 发布后可手动运行[公开安装验证](.github/workflows/installed.yml)。三个系统都从空目录执行 `moon add ydcxf/moonids`，核对自动解析的版本、HTTP 示例输出及原子组内 `(*ACCEPT)` 的匹配区间。
 
