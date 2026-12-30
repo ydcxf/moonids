@@ -28,6 +28,12 @@ const udp = inspect('alert udp any any -> any 9001 (content:"MB"; startswith; by
 assert.deepEqual(udp.regions.map(r => [r.start,r.end]), [[0,2],[6,7]]);
 const han = inspect('alert tcp any any -> any 80 (pcre:"/(*UTF)\\p{Han}+/"; sid:5;)', "A书架42");
 assert.deepEqual(han.regions, [{buffer:"payload",start:1,end:7}]);
+const accept = 'alert udp any any -> any 9001 (pcre:"/^(?>Book(*ACCEPT))Z$/"; sid:650005;)';
+const accepted = inspect(accept, "Book", 9001, "UDP");
+assert.deepEqual(accepted.alerts.map(entry => entry.alert.signature_id), [650005]);
+assert.deepEqual(accepted.regions, [{buffer:"payload", start:0, end:4}]);
+assert.equal(inspect(accept, "List", 9001, "UDP").alerts.length, 0);
+assert.equal(inspect(accept.replace("(*ACCEPT)", ""), "Book", 9001, "UDP").alerts.length, 0);
 assert.ok(inspect("invalid","").issues.length);
 assert.ok(inspect(rule, "", 0).error);
 assert.ok(inspect(rule, "a".repeat(8193)).error);
