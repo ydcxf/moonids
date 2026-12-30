@@ -27,7 +27,7 @@ priv enum Expr {
   Look(Expr, Bool, Array[(Expr, Int32, Int32)], Bool)
   EndAt(Int32)
   Atomic(Expr)
-  Conditional(Condition, Expr, Expr)
+  Conditional(Condition, Expr, Expr?)
   Call(String)
 }
 
@@ -50,6 +50,8 @@ priv struct Parser {
   names : Map[String, Array[Int32]]
   groups : Map[String, Expr]
   calls : Map[String, Int32]
+  lookbehinds : Array[(Expr, Array[(Expr, Int32, Int32)], Int32)]
+  mut has_branch_reset : Bool
   mut sizing_left : Int32
   mut assertions : Int32
   mut slots : Int32
@@ -328,6 +330,8 @@ pub fn compile(
       for b in bytes => b.to_char()
     ],
     modes: modes(),
+    lookbehinds: [],
+    has_branch_reset: false,
     sizing_left: 65536,
     assertions: 0,
     pos: 0,
@@ -360,6 +364,7 @@ pub fn compile(
       raise Syntax(pos, "unknown subroutine '\{name}'")
     }
   }
+  p.resolve_lookbehinds()
   {
     root,
     modes: p.modes,

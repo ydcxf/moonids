@@ -104,3 +104,40 @@ test "a called reset propagates through positive lookaround only on success" {
   assert_eq(find(def + "(?=(?&part))X|Book", b"Book"), Some((0, 4)))
   assert_true(invalid("(?=Bo\\Kok)Book"))
 }
+
+///|
+test "lookbehind widths resolve forward subroutine references" {
+  let forward = "(?<=(?&tag))7(?(DEFINE)(?<tag>Book))"
+  assert_eq(find(forward, b"Book7"), Some((4, 5)))
+  assert_eq(find(forward, b"List7"), None)
+  assert_eq(find("(?<=(?+1))7(Book)", b"Book7Book"), Some((4, 9)))
+  assert_eq(find("(?<!\\g<1>)7(Book)", b"List7Book"), Some((4, 9)))
+  assert_eq(
+    find("(?<=(?&tag))7(?(DEFINE)(?<tag>Bo{1,3}k))", b"Bok7"),
+    Some((3, 4)),
+  )
+  assert_eq(
+    find("(?<=(?<=(?&tag))7)X(?(DEFINE)(?<tag>Book))", b"Book7X"),
+    Some((5, 6)),
+  )
+}
+
+///|
+test "lookbehind sizes conditional branches and zero-width definitions" {
+  assert_eq(find("(?<=(?(?=B)Book|List))7", b"List7"), Some((4, 5)))
+  assert_eq(find("(?<=(?(?=B)B|List))7", b"B7"), Some((1, 2)))
+  assert_eq(find("(?<=(?(?=B)Book))7", b"7"), None)
+  assert_eq(find("(?<=(?(?=B)Book))7", b"List7"), Some((4, 5)))
+  assert_eq(find("(?<=(?(?=B)Book|))7", b"7"), Some((0, 1)))
+  assert_eq(find("(?<=(?(DEFINE)Bo+))7", b"Book7"), Some((4, 5)))
+  assert_eq(find("^(B)?ook(?<=(?(1)ook|ist))7", b"Book7"), Some((0, 5)))
+}
+
+///|
+test "unbounded calls and ambiguous lookbehind references fail compilation" {
+  assert_true(invalid("(?<=(?&word))7(?(DEFINE)(?<word>Bo+k))"))
+  assert_true(invalid("(?<=(?&word))7(?(DEFINE)(?<word>(?&word)|B))"))
+  assert_true(invalid("(?J)(?<x>Book)(?<x>7)(?<=\\k<x>)"))
+  assert_true(invalid("(?|(Book)|(List))(?<=\\1)7"))
+  assert_eq(find("(?|(Book)|(List))(?<=(?1))7", b"Book7"), Some((0, 5)))
+}

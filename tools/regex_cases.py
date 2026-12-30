@@ -104,6 +104,18 @@ def add_cases(c):
             [b"Book7"],
             [b"Book"],
         ),
+        (
+            "forward_lookbehind",
+            r'pcre:"/(?<=(?&tag))7(?(DEFINE)(?<tag>Book))/";',
+            [b"Book7"],
+            [b"List7"],
+        ),
+        (
+            "conditional_lookbehind",
+            r'pcre:"/(?<=(?(?=B)Book|List))7/";',
+            [b"List7"],
+            [b"Leaf7"],
+        ),
     ]
     for i, (title, options, pos, neg) in enumerate(cases):
         port, sid = 9550 + i, 930001 + i

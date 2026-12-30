@@ -298,7 +298,11 @@ fn Machine::run(
                   false
                 }
             }
-            todo = push(Evaluate(if ok { yes } else { no }), tail)
+            if ok {
+              todo = push(Evaluate(yes), tail)
+            } else if no is Some(other) {
+              todo = push(Evaluate(other), tail)
+            }
           }
           Call(name) => {
             // Leave alternatives on the same work stack. Only the capture

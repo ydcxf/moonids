@@ -17,13 +17,20 @@ fn Parser::bounds(self : Parser, expr : Expr, depth : Int32) -> (Int32, Int32)? 
     | EndAt(_) => Some((0, 0))
     Script(e) | Capture(_, e) | Atomic(e) => self.bounds(e, depth + 1)
     Reference(id, _) => {
-      guard self.groups.get(id) is Some(e) else { return None }
+      guard !self.has_branch_reset &&
+        self.names.get(id) is Some([_]) &&
+        self.groups.get(id) is Some(e) else {
+        return None
+      }
       self.bounds(e, depth + 1)
     }
     Call(name) => {
       guard self.groups.get(name) is Some(e) else { return None }
       self.bounds(e, depth + 1)
     }
+    Conditional(Definition, _, _) => Some((0, 0))
+    Conditional(_, yes, None) => self.bounds(yes, depth + 1)
+    Conditional(_, yes, Some(no)) => self.bounds(Branch([yes, no]), depth)
     Sequence(terms) => {
       let mut lo = 0
       let mut hi = 0
@@ -64,19 +71,29 @@ fn Parser::look(
   positive : Bool,
   behind : Bool,
   reenter : Bool,
-) -> Expr raise RegexError {
-  if !behind {
-    return Look(body, positive, [], reenter)
+) -> Expr {
+  let variants = []
+  if behind {
+    self.lookbehinds.push((body, variants, self.pos))
   }
-  let branches = if body is Branch(parts) { parts } else { [body] }
-  let bounds = []
-  for branch in branches {
-    guard self.bounds(branch, 0) is Some((lo, hi)) && (hi == lo || hi <= 255) else {
-      raise Syntax(self.pos, "lookbehind length is not bounded")
+  Look(body, positive, variants, reenter)
+}
+
+///|
+/// A lookbehind can call a group declared later, including in DEFINE.
+/// Resolve each branch after binding every name. The shared sizing budget
+/// also bounds cyclic references and repeated traversal of nested calls.
+fn Parser::resolve_lookbehinds(self : Parser) -> Unit raise RegexError {
+  for pending in self.lookbehinds {
+    let (body, variants, pos) = pending
+    let branches = if body is Branch(parts) { parts } else { [body] }
+    for branch in branches {
+      guard self.bounds(branch, 0) is Some((lo, hi)) && (hi == lo || hi <= 255) else {
+        raise Syntax(pos, "lookbehind length is not bounded")
+      }
+      variants.push((branch, lo, hi))
     }
-    bounds.push((branch, lo, hi))
   }
-  Look(body, positive, bounds, reenter)
 }
 
 ///|
@@ -92,7 +109,9 @@ fn Machine::assertion_paths(
   let paths = []
   for variant in variants {
     let (branch, lo, hi) = variant
-    let checked = Sequence([branch, EndAt(at)])
+    // A fixed branch starts at exactly one offset and restores the cursor
+    // on success. Only variable-width branches require an end-position test.
+    let checked = if lo == hi { branch } else { Sequence([branch, EndAt(at)]) }
     let mut width = hi
     let mut start = self.back(at, width)
     while start < 0 && width > lo {

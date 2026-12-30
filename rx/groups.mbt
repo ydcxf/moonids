@@ -101,7 +101,10 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
         self.flags = saved
         return Atom(set)
       }
-      '|' => reset = true
+      '|' => {
+        reset = true
+        self.has_branch_reset = true
+      }
       'C' => {
         // A callout with no installed callback always proceeds.
         if self.peek() is Some('0'..<='9') {
@@ -179,9 +182,9 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
           if id is Definition {
             raise Syntax(self.pos - 1, "DEFINE accepts a single branch")
           }
-          self.sequence(depth)
+          Some(self.sequence(depth))
         } else {
-          Sequence([])
+          None
         }
         self.expect(')')
         self.flags = saved
