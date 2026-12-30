@@ -43,6 +43,10 @@ jobs:
             "ydcxf/moonids",
           }
 
+          import {
+            "ydcxf/moonids/rx",
+          } for "wbtest"
+
           pkgtype(kind: "executable")
           END
           cat > main.mbt <<'END'
@@ -119,6 +123,66 @@ jobs:
           ///|
           test "NOTEMPTY rejects an empty result after a start reset" {
             check_installed_pattern("(*NOTEMPTY)^(?:Book|List\\K)$")
+          }
+
+          ///|
+          test "a subroutine declared later sets the lookbehind width" {
+            check_installed_pattern("^Book(?<=(?&title))$(?(DEFINE)(?<title>Book))")
+          }
+
+          ///|
+          test "a zero-padded reference selects the second capture" {
+            check_installed_pattern("^(B)(o)\\g{02}k$")
+          }
+
+          ///|
+          test "empty quotes leave the previous quantifier target intact" {
+            check_installed_pattern("^Bo\\Q\\E+k$")
+          }
+
+          ///|
+          test "extended classes preserve a trailing literal hyphen" {
+            check_installed_pattern("(?xx)^B[o - ]+k$")
+          }
+          END
+          cat > details_wbtest.mbt <<'END'
+          ///|
+          test "capture offsets and labels from the published rx package" {
+            let p = @rx.compile("^(?<title>Book)-(?<n>[0-9]+)(*MARK:ok)$")
+            guard p.search_captures(b"Book-42") is Some(hit) else { fail("expected match") }
+            assert_eq(hit.get(0), Some((0, 7)))
+            assert_eq(hit.named("title"), Some((0, 4)))
+            assert_eq(hit.get(2), Some((5, 7)))
+            assert_eq(hit.mark(), Some("ok"))
+          }
+
+          ///|
+          test "the installed callback can reject a path and abort a match" {
+            let p = @rx.compile("^Bo(?C7)ok|^Bo")
+            let seen = []
+            let result = p.search_captures(b"Book", callout=fn(c) {
+              seen.push((c.number, c.current_position))
+              1
+            })
+            assert_eq(seen, [(7, 2)])
+            guard result is Some(hit) else { fail("missing fallback") }
+            assert_eq(hit.get(0), Some((0, 2)))
+            let stopped = try {
+              ignore(p.search_captures(b"Book", callout=fn(_) { -37 }))
+              false
+            } catch {
+              @rx.CalloutAborted(-37) => true
+              _ => false
+            }
+            assert_true(stopped)
+          }
+
+          ///|
+          test "the next UTF offset starts after all three bytes" {
+            let p = @rx.compile("(*UTF).")
+            let input = b"\xe4\xb9\xa6X"
+            assert_eq(p.next_start(input, 0), Some(3))
+            assert_eq(p.search(input, from=3), Some((3, 4)))
           }
           END
       - name: Resolve the unpinned public dependency without a Mooncakes login

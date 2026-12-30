@@ -40,6 +40,10 @@ for (const pattern of [
   "^(?(DEFINE)(?<word>B(*COMMIT)X))(?:(?&word)|Book)$",
   "^(?(?C1)(?=B)Book|Keys)$",
   "(*NOTEMPTY)^(?:Book|List\\K)$",
+  "^Book(?<=(?&title))$(?(DEFINE)(?<title>Book))",
+  "^(B)(o)\\g{02}k$",
+  "^Bo\\Q\\E+k$",
+  "(?xx)^B[o - ]+k$",
 ]) {
   const probe = accept.replace("^(?>Book(*ACCEPT))Z$", pattern);
   assert.deepEqual(inspect(probe, "Book", 9001, "UDP").regions, [
