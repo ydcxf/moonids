@@ -155,21 +155,21 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
       }
       'P' => {
         if self.eat('=') {
-          return self.link(self.until(')'))
+          return self.link(self.checked_name(self.until(')')))
         }
         if self.eat('>') {
-          return self.call(self.until(')'))
+          return self.call(self.checked_name(self.until(')')))
         }
         self.expect('<')
         name = Some(self.until('>'))
         capture = true
       }
-      'R' | '0' => {
+      'R' => {
         self.expect(')')
         return self.call("0")
       }
-      '&' => return self.call(self.until(')'))
-      '1'..<='9' => {
+      '&' => return self.call(self.checked_name(self.until(')')))
+      '0'..<='9' => {
         self.pos -= 1
         let index = self.number()
         self.expect(')')

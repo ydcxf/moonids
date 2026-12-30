@@ -81,3 +81,30 @@ test "version tests and named or numbered conditions are distinct" {
   assert_true(invalid("(?(R&1)B|L)(A)"))
   assert_true(invalid("(?(<1>)B|L)(A)"))
 }
+
+///|
+test "leading zeros in numeric references and subroutine numbers" {
+  for
+    suffix in [
+      "\\g{01}", "\\g01", "\\g<01>", "\\g'01'", "(?01)", "(?001)", "(?-01)", "\\g{-01}",
+      "\\g-01",
+    ] {
+    assert_eq(find("^(Book)" + suffix + "$", b"BookBook"), Some((0, 8)))
+    assert_eq(find("^(Book)" + suffix + "$", b"BookList"), None)
+  }
+  assert_eq(find("^(?01)(Book)$", b"BookBook"), Some((0, 8)))
+}
+
+///|
+test "braced keys allow padding and named syntax requires a name" {
+  for suffix in ["\\g{ 01 }", "\\g{ -1 }", "\\g{\ttag\t}", "\\k{ tag }"] {
+    assert_eq(find("^(?<tag>Book)" + suffix + "$", b"BookBook"), Some((0, 8)))
+  }
+  for
+    suffix in [
+      "\\k<1>", "\\k{1}", "\\k'-1'", "(?P=1)", "(?P>1)", "(?&1)", "\\k< tag >", "\\g{ 0 1 }",
+      "\\g{ - 1 }", "\\g{ }",
+    ] {
+    assert_true(invalid("^(?<tag>Book)" + suffix + "$"))
+  }
+}

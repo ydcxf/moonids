@@ -76,7 +76,10 @@ fn Parser::options(self : Parser) -> Unit raise RegexError {
 }
 
 ///|
-fn Parser::capture_name(self : Parser, name : String) -> Unit raise RegexError {
+fn Parser::checked_name(
+  self : Parser,
+  name : String,
+) -> String raise RegexError {
   let mut i = 0
   for ch in name {
     let c = ch.to_int()
@@ -98,6 +101,12 @@ fn Parser::capture_name(self : Parser, name : String) -> Unit raise RegexError {
   if i == 0 || i > 128 {
     raise Syntax(self.pos, "invalid capture name length")
   }
+  name
+}
+
+///|
+fn Parser::capture_name(self : Parser, name : String) -> Unit raise RegexError {
+  ignore(self.checked_name(name))
   if self.labels.get(self.slots) is Some(prev) && prev != name {
     raise Syntax(self.pos, "different names for the same number")
   }
@@ -117,7 +126,7 @@ fn Parser::capture_name(self : Parser, name : String) -> Unit raise RegexError {
 ///|
 fn Parser::resolve(self : Parser, key : String) -> String raise RegexError {
   if !key.has_prefix("-") && !key.has_prefix("+") {
-    return key
+    return decimal_key(key)
   }
   let mut n = 0
   for c in key[1:] {
@@ -167,8 +176,25 @@ fn Parser::group_escape(self : Parser, c : Char) -> Expr raise RegexError {
     '{' => '}'
     _ => raise Syntax(self.pos, "invalid reference")
   }
-  let key = self.until(end)
-  if c == 'g' && open != '{' {
+  // Spaces and tabs are permitted around braced keys, but never inside
+  // a name or a number, nor with the angle-bracket and quote syntaxes.
+  let key = if open == '{' {
+    self.gap()
+    let first = self.pos
+    while self.peek() is Some(ch) && !(ch is (' ' | '\t' | '}')) {
+      self.pos += 1
+    }
+    let key = String::from_array(self.chars[first:self.pos])
+    self.gap()
+    self.expect('}')
+    key
+  } else {
+    self.until(end)
+  }
+  if c == 'k' {
+    return self.link(self.checked_name(key))
+  }
+  if open != '{' {
     self.call(self.resolve(key))
   } else {
     self.link(key)
@@ -177,7 +203,7 @@ fn Parser::group_escape(self : Parser, c : Char) -> Expr raise RegexError {
 
 ///|
 /// Captures are stored by their decimal number without leading zeros.
-fn condition_number(key : String) -> String {
+fn decimal_key(key : String) -> String {
   if !key.has_prefix("0") {
     return key
   }
@@ -262,7 +288,7 @@ fn Parser::condition(
         }
         key[2:].to_owned()
       } else {
-        condition_number(key[1:].to_owned())
+        decimal_key(key[1:].to_owned())
       }
       self.calls[name] = self.pos
       return InCall(name)
@@ -278,7 +304,7 @@ fn Parser::condition(
     }
     key[1:key.length() - 1].to_owned()
   } else {
-    condition_number(self.resolve(key))
+    self.resolve(key)
   }
   if name == "0" {
     raise Syntax(self.pos, "invalid condition")

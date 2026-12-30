@@ -116,6 +116,18 @@ def add_cases(c):
             [b"List7"],
             [b"Leaf7"],
         ),
+        (
+            "numbered_padding",
+            r'pcre:"/^(Book)\g{01}$/";',
+            [b"BookBook"],
+            [b"BookList"],
+        ),
+        (
+            "relative_subroutine",
+            r'pcre:"/^(Book)\g<-1>$/";',
+            [b"BookBook"],
+            [b"BookList"],
+        ),
     ]
     for i, (title, options, pos, neg) in enumerate(cases):
         port, sid = 9550 + i, 930001 + i
