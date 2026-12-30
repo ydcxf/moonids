@@ -1,6 +1,6 @@
 # 如何复核结果
 
-告警对照和性能数据来自 [e407187](https://github.com/ydcxf/moonids/tree/e407187) 的 [GitHub Actions 运行](https://github.com/ydcxf/moonids/actions/runs/52531283727)。公开规则覆盖率另用下文标明的本地快照测量。
+告警对照和性能数据来自 [e407187](https://github.com/ydcxf/moonids/tree/e407187) 的 [GitHub Actions 运行](https://github.com/ydcxf/moonids/actions/runs/52531283727/job/162525105244)。公开规则覆盖率另用下文标明的本地快照测量。
 
 ## 1. 公开规则能读入多少
 
@@ -98,4 +98,6 @@ python3 -m http.server 8437 --bind 127.0.0.1 --directory _build/site
 
 页面通过独立 Worker 调用 [MoonBit 导出函数](../cmd/web/bridge.mbt)。[自动化检查](../tools/test_web.mjs) 读取编译后的 Wasm，验证正反例、实际缓冲区、UTF-8 字节位置、二进制输入和错误处理。还会用 `^(?>Book(*ACCEPT))Z$` 检查 `Book` 命中 `[0,4)`、`List` 未命中，去掉 `(*ACCEPT)` 后 `Book` 也不命中。
 
-主分支推送时，网页部署依赖 [Linux 与 Windows 工作流](../.github/workflows/ci.yml) 的跨平台测试、常规验证和固定版本对照。[macOS 工作流](../.github/workflows/macos.yml) 在同一次推送时独立运行，共用[跨平台检查步骤](../.github/workflows/portable.yml)。两个结果分别显示在 README 顶部。
+[主线 CI](../.github/workflows/ci.yml) 在 Linux 和 Windows 上为四个后端各创建独立任务。每个任务都对同一组用例运行调试版和发布版测试。主分支上的 8 个组合、常规验证和固定版本对照全部通过后，才会部署本轮生成的网页。
+
+[公开安装验证](../.github/workflows/installed.yml) 在两个系统上各用一个全新环境，不检出仓库。运行 `moon add ydcxf/moonids` 后核对自动解析的版本，再在四个后端上验证 HTTP 示例和原子组内的提前成功。
