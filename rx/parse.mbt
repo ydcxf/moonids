@@ -140,6 +140,20 @@ fn Parser::space(self : Parser) -> Unit raise RegexError {
       }
       continue
     }
+    // Stray \E and an empty quoted string are ignored, even between
+    // an atom and its quantifier.
+    if c == '\\' {
+      if self.chars.get(self.pos + 1) == Some('E') {
+        self.pos += 2
+        continue
+      }
+      if self.chars.get(self.pos + 1) == Some('Q') &&
+        self.chars.get(self.pos + 2) == Some('\\') &&
+        self.chars.get(self.pos + 3) == Some('E') {
+        self.pos += 4
+        continue
+      }
+    }
     if !self.on('x') {
       break
     }

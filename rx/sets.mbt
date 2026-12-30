@@ -183,8 +183,33 @@ fn Parser::escaped_part(self : Parser, c : Char) -> Part raise RegexError {
 }
 
 ///|
-fn Parser::class_item(self : Parser) -> Part raise RegexError {
+/// Consume quote boundaries without losing the previous range endpoint.
+/// Space and horizontal tabs in xx mode stay literal inside \Q...\E.
+fn Parser::class_quote(self : Parser, quoted : Bool) -> Bool {
+  let mut active = quoted
+  while true {
+    if !active {
+      self.class_gap()
+    }
+    if self.peek() != Some('\\') {
+      break
+    }
+    match self.chars.get(self.pos + 1) {
+      Some('E') => active = false
+      Some('Q') if !active => active = true
+      _ => break
+    }
+    self.pos += 2
+  }
+  active
+}
+
+///|
+fn Parser::class_item(self : Parser, quoted : Bool) -> Part raise RegexError {
   let c = self.take()
+  if quoted {
+    return Interval(c.to_int(), c.to_int())
+  }
   if c == '\\' {
     self.escaped_part(self.take())
   } else if c == '[' && self.posix() is Some((name, neg)) {
@@ -210,30 +235,24 @@ fn Parser::char_set(self : Parser) -> Expr raise RegexError {
   let parts = []
   self.class_gap()
   let neg = self.eat('^')
+  let mut quoted = false
   while true {
-    self.class_gap()
+    quoted = self.class_quote(quoted)
     guard self.peek() is Some(c) else { break }
-    if c == '\\' && self.chars.get(self.pos + 1) == Some('Q') {
-      self.pos += 2
-      while self.peek() is Some(_) {
-        let k = self.take()
-        if k == '\\' && self.eat('E') {
-          break
-        }
-        parts.push(Interval(k.to_int(), k.to_int()))
-      }
-      continue
-    }
-    if c == ']' && !parts.is_empty() {
+    if !quoted && c == ']' && !parts.is_empty() {
       self.pos += 1
       return Atom({ parts, neg, flags: self.flags, })
     }
-    let item = self.class_item()
-    self.class_gap()
-    if self.peek() == Some('-') && self.chars.get(self.pos + 1) != Some(']') {
-      self.pos += 1
-      self.class_gap()
-      let last = self.class_item()
+    let item = self.class_item(quoted)
+    quoted = self.class_quote(quoted)
+    if !quoted && self.eat('-') {
+      quoted = self.class_quote(false)
+      if !quoted && self.peek() == Some(']') {
+        parts.push(item)
+        parts.push(Interval(45, 45))
+        continue
+      }
+      let last = self.class_item(quoted)
       guard item is Interval(a, _) && last is Interval(b, _) && a <= b else {
         raise Syntax(self.pos, "invalid class range")
       }

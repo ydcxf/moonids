@@ -141,3 +141,31 @@ test "unbounded calls and ambiguous lookbehind references fail compilation" {
   assert_true(invalid("(?|(Book)|(List))(?<=\\1)7"))
   assert_eq(find("(?|(Book)|(List))(?<=(?1))7", b"Book7"), Some((0, 5)))
 }
+
+///|
+test "empty quotes leave the quantifier on the previous atom" {
+  assert_eq(find("Bo\\E+k", b"Book"), Some((0, 4)))
+  assert_eq(find("Bo\\Q\\E+k", b"Book"), Some((0, 4)))
+  assert_eq(find("Bo\\E{2}k", b"Book"), Some((0, 4)))
+  assert_true(invalid("\\Q\\E+Book"))
+  assert_true(invalid("(?i)+Book"))
+  assert_true(invalid("B(?-i){2}ook"))
+}
+
+///|
+test "a group can repeat even if its single atom cannot" {
+  assert_eq(find("B(?:^)?ook", b"Book"), Some((0, 4)))
+  assert_eq(find("B(?:\\K)?ook", b"Book"), Some((1, 4)))
+  assert_eq(find("B(?:(*FAIL))?ook", b"Book"), Some((0, 4)))
+  assert_true(invalid("^+Book"))
+}
+
+///|
+test "quoted class range endpoints and literal hyphens in extended mode" {
+  assert_eq(find("[\\Qab\\E-z]", b"x"), Some((0, 1)))
+  assert_eq(find("[\\Qab\\E-z]", b"-"), None)
+  assert_eq(find("[a-\\Qz\\E]", b"z"), Some((0, 1)))
+  assert_eq(find("[\\Eo]", b"Book"), Some((1, 2)))
+  assert_eq(find("(?xx)[B - ]", b"-"), Some((0, 1)))
+  assert_eq(find("(?xx)[\\Q B \\E]", b" "), Some((0, 1)))
+}

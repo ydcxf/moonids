@@ -128,6 +128,24 @@ def add_cases(c):
             [b"BookBook"],
             [b"BookList"],
         ),
+        (
+            "ignored_empty_quote",
+            r'pcre:"/Bo\Q\E+k/";',
+            [b"Book"],
+            [b"Bk"],
+        ),
+        (
+            "extended_hyphen",
+            r'pcre:"/(?xx)^[A-Z -]+$/";',
+            [b"A-B"],
+            [b"A7B"],
+        ),
+        (
+            "optional_group_anchor",
+            r'pcre:"/B(?:^)?ook/";',
+            [b"Book"],
+            [b"List"],
+        ),
     ]
     for i, (title, options, pos, neg) in enumerate(cases):
         port, sid = 9550 + i, 930001 + i

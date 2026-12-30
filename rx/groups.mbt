@@ -191,6 +191,11 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
         self.pos -= 1
         self.options()
         if self.eat(')') {
+          self.space()
+          if self.peek() is Some('?' | '+' | '*') ||
+            (self.peek() == Some('{') && self.interval_count() is Some(_)) {
+            raise Syntax(self.pos, "cannot repeat an option setting")
+          }
           return Sequence([])
         }
         self.expect(':')
@@ -233,6 +238,11 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
     Capture(slot, body)
   } else if commit_group {
     Atomic(body)
+  } else if body
+    is (Anchor(_, _) | Control(_, _) | ResetStart | Invoke(_, _, _)) {
+    // These atoms are not repeatable on their own. Keep the explicit
+    // enclosing group so its quantifier can still apply.
+    Sequence([body])
   } else {
     body
   }
