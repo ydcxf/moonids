@@ -21,7 +21,7 @@ python3 tools/unicode_tables.py ../UCD.zip --check
 | 参考 | 使用范围 | 上游许可 |
 | --- | --- | --- |
 | [Suricata 7.0.15](https://docs.suricata.io/en/suricata-7.0.15/rules/index.html) | 规则和 EVE 文档。测试时在独立进程中回放自制 PCAP。 | [GPL v2](https://github.com/OISF/suricata/blob/suricata-7.0.15/COPYING) |
-| [PCRE2 10.45](https://github.com/PCRE2Project/pcre2/tree/pcre2-10.45/doc) | 参考模式语法。仅 Python 测试进程载入 libpcre2-8，检查命中区间。 | [BSD-3-Clause WITH PCRE2-exception](https://github.com/PCRE2Project/pcre2/blob/pcre2-10.45/LICENCE.md) |
+| [PCRE2 10.45](https://github.com/PCRE2Project/pcre2/tree/pcre2-10.45/doc) | 参考模式语法。仅 Python 测试进程载入 libpcre2-8，核对匹配与捕获区间、标记、编译拒绝和显式回调。 | [BSD-3-Clause WITH PCRE2-exception](https://github.com/PCRE2Project/pcre2/blob/pcre2-10.45/LICENCE.md) |
 | [JA3 和 JA3S](https://github.com/salesforce/ja3) | 按公开字段顺序构造 TLS 握手标识。 | [BSD-3-Clause](https://github.com/salesforce/ja3/blob/master/LICENSE.txt) |
 | [JA4 TLS Client](https://github.com/FoxIO-LLC/ja4/blob/main/technical_details/JA4.md) | 仅计算 TCP ClientHello 的 JA4 指纹。 | [JA4 使用 BSD-3-Clause](https://github.com/FoxIO-LLC/ja4#licensing)。[JA4+](https://github.com/FoxIO-LLC/ja4/blob/main/LICENSE) 有单独条款，本项目不含 JA4+ 实现。 |
 | [ET Open](https://rules.emergingthreats.net/open/suricata-7.0/) | 仅用本地快照统计规则解析与编译结果。 | 按下载包内 `rules/LICENSE` 对应的 SID 范围分别查阅条款。 |

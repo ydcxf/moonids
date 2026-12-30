@@ -57,8 +57,8 @@ python3 tools/differential.py --target native
 | --- | --- | --- |
 | 主对照 | 696 个场景、62 条规则、5,172 帧 | 423 条告警，61 个不同 SID，逐项一致 |
 | Host 与显式端口 | 12 个 HTTP 请求及对应响应 | 24 条告警，逐项一致 |
-| 正则与旧版 HTTP 修饰符 | 53 条规则、108 个场景 | 54 条告警，逐项一致 |
-| 合计 | 816 个场景 | 501 条告警，逐项一致 |
+| 正则与旧版 HTTP 修饰符 | 60 条规则、122 个场景 | 61 条告警，逐项一致 |
+| 合计 | 830 个场景 | 508 条告警，逐项一致 |
 
 主对照包含 HTTP 请求和响应、DNS、TCP / UDP 二进制数据、TLS 握手、流标志和按源地址计数的限频。存在只置位、无告警的规则。另行测试 Host 是为了固定大小写和绝对 URI 的差异。Ubuntu 24.04 CI 用系统 Suricata 7.0.3 分别对照 Native、Wasm、Wasm-GC 和 JavaScript，并用[校验过的 7.0.15 源码包](../tools/build_suricata.sh) 另行构建参照程序，对照 Native 和 Wasm。Windows 上也用 Suricata 7.0.15 实跑了 Wasm 版。
 
