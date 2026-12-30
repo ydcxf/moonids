@@ -12,6 +12,7 @@ priv enum Condition {
   Participates(String)
   Asserts(Expr)
   InCall(String)
+  Definition
   Constant(Bool)
 }
 
@@ -175,36 +176,65 @@ fn Parser::group_escape(self : Parser, c : Char) -> Expr raise RegexError {
 }
 
 ///|
+/// Captures are stored by their decimal number without leading zeros.
+fn condition_number(key : String) -> String {
+  if !key.has_prefix("0") {
+    return key
+  }
+  for c in key {
+    if !(c is ('0'..<='9')) {
+      return key
+    }
+  }
+  let mut begin = 0
+  while begin + 1 < key.length() && key[begin].to_int() == 48 {
+    begin += 1
+  }
+  key[begin:].to_owned()
+}
+
+///|
 fn Parser::condition(
   self : Parser,
   depth : Int32,
 ) -> Condition raise RegexError {
   if self.peek() == Some('?') || self.peek() == Some('*') {
-    let e = self.group(depth + 1)
-    guard e is (Look(_, _, _, _) | Scan(_, _)) else {
+    // A single callout may precede the assertion. There is no host callback.
+    if self.peek() == Some('?') && self.chars.get(self.pos + 1) == Some('C') {
+      ignore(self.group(depth + 1))
+      self.expect('(')
+    }
+    if self.peek() != Some('*') &&
+      !(self.peek() == Some('?') &&
+      self.chars.get(self.pos + 1) is Some('=' | '!' | '<')) {
       raise Syntax(self.pos, "expected an assertion condition")
+    }
+    let e = self.group(depth + 1)
+    guard e is Look(_, _, _, false) else {
+      raise Syntax(self.pos, "expected an atomic assertion condition")
     }
     return Asserts(e)
   }
   let key = self.until(')')
   if key == "DEFINE" {
-    return Constant(false)
+    return Definition
   }
-  if key.has_prefix("VERSION") {
+  if key != "VERSION" && key.has_prefix("VERSION") {
     let ge = key.has_prefix("VERSION>=")
     let from = if ge { 9 } else { 8 }
     if (!ge && !key.has_prefix("VERSION=")) || key.length() <= from {
       raise Syntax(self.pos, "invalid version condition")
     }
-    guard key[from:].split_once(".") is Some((major, minor)) &&
-      !major.is_empty() &&
-      !minor.is_empty() &&
-      minor.length() <= 2 else {
-      raise Syntax(self.pos, "expected major.minor")
+    let (major, minor) = match key[from:].split_once(".") {
+      Some(parts) => parts
+      None => (key[from:], "00"[:])
+    }
+    if major.is_empty() || minor.is_empty() || minor.length() > 2 {
+      raise Syntax(self.pos, "invalid version number")
     }
     let mut n = 0
     for c in major {
-      if !(c is ('0'..<='9')) || n > 999 {
+      if !(c is ('0'..<='9')) || n > 100 || (n == 100 && c > '0') {
         raise Syntax(self.pos, "bad version")
       }
       n = n * 10 + c.to_int() - 48
@@ -227,9 +257,12 @@ fn Parser::condition(
     if key.has_prefix("R&") ||
       (key.length() > 1 && key[1].to_int() is (48..<=57)) {
       let name = if key.has_prefix("R&") {
+        if key.length() == 2 || key[2].to_int() is (48..<=57) {
+          raise Syntax(self.pos, "expected a subroutine name")
+        }
         key[2:].to_owned()
       } else {
-        key[1:].to_owned()
+        condition_number(key[1:].to_owned())
       }
       self.calls[name] = self.pos
       return InCall(name)
@@ -240,9 +273,12 @@ fn Parser::condition(
       (key.has_prefix("<") && key.has_suffix(">")) ||
       (key.has_prefix("'") && key.has_suffix("'"))
     ) {
+    if key[1].to_int() is (48..<=57) {
+      raise Syntax(self.pos, "expected a capture name")
+    }
     key[1:key.length() - 1].to_owned()
   } else {
-    self.resolve(key)
+    condition_number(self.resolve(key))
   }
   if name == "0" {
     raise Syntax(self.pos, "invalid condition")

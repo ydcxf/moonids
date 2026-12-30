@@ -155,6 +155,14 @@ def comparisons():
         (r"(?=B(*COMMIT)X)Book|o", "Book"),
         (r"(?=B(*PRUNE)X)Book|o", "Book"),
         (r"^(?=B(*COMMIT))Bz|Book", "Book"),
+        (r"^(?(?C1)(?=B)Book|List)$", "Book"),
+        (r"^(?(?C'check')(*pla:B)Book|List)$", "List"),
+        (r"^(?(DEFINE)(?<word>Book|List))(?&word)$", "List"),
+        (r"(?(VERSION>=10)Book|List)", "Book"),
+        (r"(?(VERSION=10)Book|List)", "List"),
+        (r"(?<VERSION>Book)(?(VERSION)7|8)", "Book7"),
+        (r"(Book)(?(01)7|8)", "Book7"),
+        (r"^(?<t>(?(R01)B|A(?&t)))$", "AB"),
         (r"Bo(*ACCEPT)X", "Book"),
         # Immediate success crosses atomic groups but stays inside calls and assertions.
         (r"^(?>Book(*ACCEPT))Z$", "Book"),
@@ -251,6 +259,32 @@ def comparisons():
             yield pattern, subject
 
 
+def invalid_patterns():
+    # Check the compile decision separately from a valid pattern returning no match.
+    return [
+        r"(?(DEFINE)Book|List)",
+        r"(?(DEFINE)(?<word>Book)|)",
+        r"(?(?*B)Book|List)",
+        r"(?(?<*B)ook|List)",
+        r"(?(?C1)Book|List)",
+        r"(?(?C1)(?C2)(?=B)Book|List)",
+        r"(?(?=B)Book|List|Key)",
+        r"(?(?:(?=B))Book|List)",
+        r"(?(VERSION>=10.)Book|List)",
+        r"(?(VERSION>=10.456)Book|List)",
+        r"(?(VERSION>=1001)Book|List)",
+        r"(?(R&1)B|L)(A)",
+        r"(?(<1>)B|L)(A)",
+        r"(?(R&missing)Book|List)",
+        r"(?(0)Book|List)",
+        r"(*LIMIT_MATCH=N)Book",
+        r"(*LIMIT_X=5)Book",
+        r"(?<=B*)ook",
+        r"(?=Bo\Kok)",
+        r"(?<name>Book)(?<name>List)",
+    ]
+
+
 def quote(s):
     return json.dumps(s, ensure_ascii=False).replace(r"\b", r"\u0008").replace(r"\f", r"\u000c")
 
@@ -279,8 +313,19 @@ with tempfile.TemporaryDirectory(prefix="moonids-regex-") as folder:
         tests.append(
             f'///|\ntest "reference {i}" {{\n  assert_eq(@rx.compile({quote(pattern)}).search(@utf8.encode({quote(subject)})), {answer})\n}}\n'
         )
+    spans = len(tests)
+    for i, pattern in enumerate(invalid_patterns()):
+        result = search(pattern)
+        if result is None or result[0] != "bad":
+            raise ValueError(("reference accepted invalid pattern", pattern, result))
+        tests.append(
+            f'///|\ntest "reject {i}" {{\n'
+            f'  let accepted = try {{ ignore(@rx.compile({quote(pattern)})); true }} catch {{ _ => false }}\n'
+            f'  assert_false(accepted)\n}}\n'
+        )
     print(
-        f"PCRE2 {version_text.value.decode()}, {len(counts)} expressions, {len(tests)} byte span checks on {args.target}",
+        f"PCRE2 {version_text.value.decode()}, {len(counts)} expressions, {spans} byte span checks, "
+        f"{len(tests) - spans} compile rejections on {args.target}",
         flush=True,
     )
     (target / "oracle_test.mbt").write_text("\n".join(tests), encoding="utf8")

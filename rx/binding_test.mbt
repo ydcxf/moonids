@@ -45,3 +45,39 @@ test "an assertion condition keeps the subroutine identity" {
   assert_eq(find(rule, b"Book"), Some((0, 4)))
   assert_eq(find(rule, b"List"), Some((0, 4)))
 }
+
+///|
+test "conditional assertions accept an optional callout and require atomicity" {
+  assert_eq(find("^(?(?C1)(?=B)Book|List)$", b"Book"), Some((0, 4)))
+  assert_eq(find("^(?(?C'check')(*pla:B)Book|List)$", b"List"), Some((0, 4)))
+  for
+    pattern in [
+      "(?(?*B)Book|List)", "(?(?<*B)ook|List)", "(?(?C1)Book|List)", "(?(?C1)(?C2)(?=B)Book|List)",
+    ] {
+    assert_true(invalid(pattern))
+  }
+}
+
+///|
+test "DEFINE has one branch while its nested groups can have alternatives" {
+  let def = "^(?(DEFINE)(?<word>Book|List))(?&word)$"
+  assert_eq(find(def, b"List"), Some((0, 4)))
+  assert_eq(find(def, b"Leaf"), None)
+  assert_true(invalid("(?(DEFINE)Book|List)"))
+  assert_true(invalid("(?(DEFINE)(?<word>Book)|)"))
+}
+
+///|
+test "version tests and named or numbered conditions are distinct" {
+  assert_eq(find("(?(VERSION>=10)Book|List)", b"Book"), Some((0, 4)))
+  assert_eq(find("(?(VERSION=10)Book|List)", b"List"), Some((0, 4)))
+  assert_eq(find("(?<VERSION>Book)(?(VERSION)7|8)", b"Book7"), Some((0, 5)))
+  assert_eq(find("(Book)(?(01)7|8)", b"Book7"), Some((0, 5)))
+  assert_eq(find("^(?<t>(?(R01)B|A(?&t)))$", b"AB"), Some((0, 2)))
+  assert_true(invalid("(?(VERSION>=10.)Book|List)"))
+  assert_true(invalid("(?(VERSION>=1001)Book|List)"))
+  assert_true(invalid("(?<word>Book)(?(*scs:(<word>)B)7|8)"))
+  assert_true(invalid("(?(?:(?=B))Book|List)"))
+  assert_true(invalid("(?(R&1)B|L)(A)"))
+  assert_true(invalid("(?(<1>)B|L)(A)"))
+}

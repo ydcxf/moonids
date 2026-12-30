@@ -281,6 +281,7 @@ fn Machine::run(
                 } else {
                   false
                 }
+              Definition => false
               Constant(value) => value
               InCall(key) =>
                 if called is Some(current) {

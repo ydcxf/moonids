@@ -175,7 +175,14 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
       '(' => {
         let id = self.condition(depth)
         let yes = self.sequence(depth)
-        let no = if self.eat('|') { self.sequence(depth) } else { Sequence([]) }
+        let no = if self.eat('|') {
+          if id is Definition {
+            raise Syntax(self.pos - 1, "DEFINE accepts a single branch")
+          }
+          self.sequence(depth)
+        } else {
+          Sequence([])
+        }
         self.expect(')')
         self.flags = saved
         return Conditional(id, yes, no)
