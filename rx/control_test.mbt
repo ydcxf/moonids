@@ -39,3 +39,35 @@ test "ACCEPT cuts only alternatives inside the current assertion or call" {
   assert_eq(find(call, b"Book"), None)
   assert_eq(find(call + "|^Book", b"Book"), Some((0, 4)))
 }
+
+///|
+test "backtracking verbs fail only the innermost call" {
+  for verb in ["COMMIT", "SKIP", "PRUNE", "THEN"] {
+    let call = "^(?(DEFINE)(?<word>o(*" + verb + ")X|Book))B?(?&word)$"
+    assert_eq(find(call, b"Book"), Some((0, 4)))
+    assert_eq(find(call, b"List"), None)
+    let retry = "^(?(DEFINE)(?<word>B(*" + verb + ")|Book))(?:(?&word)k|Book)$"
+    assert_eq(find(retry, b"Book"), Some((0, 4)))
+  }
+  let nested = "^(?(DEFINE)(?<outer>(?&inner)|Book)(?<inner>B(*SKIP)X))(?&outer)$"
+  assert_eq(find(nested, b"Book"), Some((0, 4)))
+}
+
+///|
+test "THEN chooses a local alternative before returning to the caller" {
+  let prefix = "^(?(DEFINE)(?<word>B(*"
+  let suffix = ")X|Book))(?&word)$"
+  assert_eq(find(prefix + "THEN" + suffix, b"Book"), Some((0, 4)))
+  assert_eq(find(prefix + "PRUNE" + suffix, b"Book"), None)
+  assert_eq(find("^(?*B(*THEN)X)Book$|^Bo", b"Book"), Some((0, 2)))
+}
+
+///|
+test "failed atomic groups and positive assertions propagate cuts" {
+  assert_eq(find("^(?>B(*COMMIT)X|Book)$|^Bo", b"Book"), None)
+  assert_eq(find("(?=B(*COMMIT)X)Book|o", b"Book"), None)
+  assert_eq(find("(?=B(*SKIP)X)Book|o", b"Book"), Some((1, 2)))
+  assert_eq(find("^(?=B(*COMMIT))Bz|Book", b"Book"), Some((0, 4)))
+  assert_eq(find("^(?!(B(*PRUNE)X|Book))Book$", b"Book"), Some((0, 4)))
+  assert_eq(find("^(?(?=B(*COMMIT)X)X|Book)$", b"Book"), Some((0, 4)))
+}

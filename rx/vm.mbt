@@ -14,6 +14,15 @@ priv enum Task {
 }
 
 ///|
+/// A failed inner match can still constrain where the caller backtracks.
+/// Keep this distinct from exhaustion and from a successful (*ACCEPT).
+priv enum RunResult {
+  Found(Frame)
+  Miss
+  Backtrack(String, Int32)
+}
+
+///|
 priv struct Pending {
   task : Task
   tail : Pending?
@@ -60,6 +69,27 @@ fn Machine::tick(self : Machine) -> Unit raise RegexError {
 }
 
 ///|
+/// A verb reached on backtracking can discard alternatives up to the
+/// nearest call. THEN also stops at a re-enterable assertion. Outer choices
+/// may still be retried even when this call had no alternatives of its own.
+fn Machine::cut_boundary(
+  self : Machine,
+  pending : Pending?,
+  verb : String,
+) -> Int32? raise RegexError {
+  let mut rest = pending
+  while rest is Some(node) {
+    self.tick()
+    match node.task {
+      Restore(_, _, base) => return Some(base)
+      Rewind(_, base) if verb == "THEN" => return Some(base)
+      _ => rest = node.tail
+    }
+  }
+  None
+}
+
+///|
 /// Atomic groups and assertions have private backtracking stacks but remain
 /// inside the caller for recursion conditions. Only a Call changes that identity.
 fn Machine::run(
@@ -69,7 +99,7 @@ fn Machine::run(
   initial : Array[(Int32, Int32)?],
   depth : Int32,
   caller : String?,
-) -> Frame? raise RegexError {
+) -> RunResult raise RegexError {
   let work : Array[Frame] = [
     {
       at: start,
@@ -99,7 +129,7 @@ fn Machine::run(
         ) {
         continue
       }
-      return Some(frame)
+      return Found(frame)
     }
     let mut accepted = false
     let mut at = frame.at
@@ -115,21 +145,18 @@ fn Machine::run(
       VerifyScript(begin) => if !self.script_run(begin, at) { continue }
       Outer(index) => choice = index
       Cut(verb, dest) => {
-        if verb == "THEN" && choice > 0 {
-          while work.length() > choice {
-            ignore(work.pop())
-          }
-          continue
+        let boundary = self.cut_boundary(tail, verb)
+        let target = if verb == "THEN" && choice > boundary.unwrap_or(0) {
+          choice
+        } else if boundary is Some(base) {
+          base
+        } else {
+          return Backtrack(verb, dest)
         }
-        if depth == 0 {
-          if verb == "COMMIT" {
-            self.skip = self.data.length() + 1
-          }
-          if verb == "SKIP" {
-            self.skip = dest
-          }
+        while work.length() > target {
+          ignore(work.pop())
         }
-        return None
+        continue
       }
       Finish(slot, begin) => {
         captures = captures.copy()
@@ -152,12 +179,12 @@ fn Machine::run(
         match e {
           Script(body) =>
             todo = push(Evaluate(body), push(VerifyScript(at), tail))
-          Scan(keys, body) => {
-            guard self.scan(keys, body, captures, level, called) is Some(r) else {
-              continue
+          Scan(keys, body) =>
+            match self.scan(keys, body, captures, level, called) {
+              Found(r) => captures = r.captures
+              Miss | Backtrack("THEN", _) => continue
+              Backtrack(verb, dest) => todo = push(Cut(verb, dest), tail)
             }
-            captures = r.captures
-          }
           Control(verb, label) =>
             match verb {
               "F" | "FAIL" => continue
@@ -173,7 +200,7 @@ fn Machine::run(
                   Some(at)
                 }
                 if dest is Some(next) {
-                  work.push({ ..frame, todo: push(Cut(verb, next), None), })
+                  work.push({ ..frame, todo: push(Cut(verb, next), tail), })
                 }
               }
             }
@@ -248,7 +275,7 @@ fn Machine::run(
             let ok = match cond {
               Participates(key) => self.participating(key, captures) is Some(_)
               Asserts(expr) =>
-                if self.run(expr, at, captures, level + 1, called) is Some(r) {
+                if self.run(expr, at, captures, level + 1, called) is Found(r) {
                   captures = r.captures
                   true
                 } else {
@@ -298,27 +325,41 @@ fn Machine::run(
             let mut ok = false
             for path in paths {
               let (pos, expr) = path
-              if self.run(expr, pos, captures, level + 1, called) is Some(r) {
-                ok = true
-                captures = r.captures
-                break
+              match self.run(expr, pos, captures, level + 1, called) {
+                Found(r) => {
+                  ok = true
+                  captures = r.captures
+                  break
+                }
+                Miss | Backtrack("THEN", _) => continue
+                Backtrack(verb, dest) => {
+                  // A negative assertion succeeds immediately. A standalone
+                  // positive assertion passes the failure to its caller.
+                  if positive {
+                    todo = push(Cut(verb, dest), tail)
+                    ok = true
+                  }
+                  break
+                }
               }
             }
             if positive != ok {
               continue
             }
           }
-          Atomic(body) => {
-            guard self.run(body, at, captures, level + 1, called) is Some(r) else {
-              continue
+          Atomic(body) =>
+            match self.run(body, at, captures, level + 1, called) {
+              Miss => continue
+              Backtrack(verb, dest) => todo = push(Cut(verb, dest), tail)
+              Found(r) => {
+                if r.reported is Some(_) {
+                  reported = r.reported
+                }
+                at = r.at
+                captures = r.captures
+                accepted = r.accepted
+              }
             }
-            if r.reported is Some(_) {
-              reported = r.reported
-            }
-            at = r.at
-            captures = r.captures
-            accepted = r.accepted
-          }
           Repeat(Atom(set), min, max, shortest) if !self.utf => {
             let begin = at
             while at < self.data.length() &&
@@ -403,7 +444,7 @@ fn Machine::run(
       depth: level,
     })
   }
-  None
+  Miss
 }
 
 ///|
@@ -455,11 +496,15 @@ pub fn Pattern::search_counted(
     if self.utf && at < data.length() && (data[at].to_int() & 0xc0) == 0x80 {
       continue
     }
-    if machine.run(self.root, at, empty, 0, None) is Some(result) {
-      return (
-        Some((result.reported.unwrap_or(at), result.at)),
-        allowed - machine.remaining,
-      )
+    match machine.run(self.root, at, empty, 0, None) {
+      Found(result) =>
+        return (
+          Some((result.reported.unwrap_or(at), result.at)),
+          allowed - machine.remaining,
+        )
+      Backtrack("COMMIT", _) => break
+      Backtrack("SKIP", dest) => machine.skip = dest
+      _ => ()
     }
     if self.anchored {
       break

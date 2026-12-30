@@ -62,6 +62,30 @@ def add_cases(c):
             [b"Book"],
             [b"List"],
         ),
+        (
+            "call_commit",
+            r'pcre:"/^(?(DEFINE)(?<word>B(*COMMIT)X))(?:(?&word)|Book)$/";',
+            [b"Book"],
+            [b"List"],
+        ),
+        (
+            "call_prune",
+            r'pcre:"/^(?(DEFINE)(?<word>B(*PRUNE)X))(?:(?&word)|Book)$/";',
+            [b"Book"],
+            [b"List"],
+        ),
+        (
+            "call_skip",
+            r'pcre:"/^(?(DEFINE)(?<word>B(*SKIP)X))(?:(?&word)|Book)$/";',
+            [b"Book"],
+            [b"List"],
+        ),
+        (
+            "call_then",
+            r'pcre:"/^(?(DEFINE)(?<word>o(*THEN)X|Book))B?(?&word)$/";',
+            [b"Book"],
+            [b"List"],
+        ),
     ]
     for i, (title, options, pos, neg) in enumerate(cases):
         port, sid = 9550 + i, 930001 + i
