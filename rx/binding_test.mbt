@@ -24,3 +24,24 @@ test "assertion, name, recursion, version and definition conditions" {
   assert_eq(find("(?i)(?#catalog)bo(?^:ok)", b"BOOK"), None)
   assert_eq(find("(?U)o+", b"Book"), Some((1, 2)))
 }
+
+///|
+test "recursion conditions see the current call through a nested matcher" {
+  let patterns = [
+    "^(?(DEFINE)(?<word>(?>(?(R)Book|List))))(?&word)$", "^(?(DEFINE)(?<word>(?=(?(R)Book|List))[A-Za-z]+))(?&word)$",
+    "^(?(DEFINE)(?<word>(?(R)Book|List)))(?&word)$", "^(?(DEFINE)(?<word>(?>(?(R&word)Book|List))))(?&word)$",
+    "^(?(DEFINE)(?<word>(?!(?(R)List|Book))Book))(?&word)$", "^(?(DEFINE)(?<outer>(?>(?&inner)(?(R&outer)k|Z)))(?<inner>(?>(?(R&inner)Boo|Foo))))(?&outer)(?(R)z|)$",
+    "^(?<label>Book)(?(DEFINE)(?<word>(*scs:(<label>)(?(R)Book|List))))(?&word)$",
+  ]
+  for pattern in patterns {
+    assert_eq(find(pattern, b"Book"), Some((0, 4)))
+    assert_eq(find(pattern, b"List"), None)
+  }
+}
+
+///|
+test "an assertion condition keeps the subroutine identity" {
+  let rule = "^(?(DEFINE)(?<word>(?(?=(?(R)Book|List))Book|List)))(?&word)$"
+  assert_eq(find(rule, b"Book"), Some((0, 4)))
+  assert_eq(find(rule, b"List"), Some((0, 4)))
+}

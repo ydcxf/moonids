@@ -60,12 +60,15 @@ fn Machine::tick(self : Machine) -> Unit raise RegexError {
 }
 
 ///|
+/// Atomic groups and assertions have private backtracking stacks but remain
+/// inside the caller for recursion conditions. Only a Call changes that identity.
 fn Machine::run(
   self : Machine,
   expr : Expr,
   start : Int32,
   initial : Array[(Int32, Int32)?],
   depth : Int32,
+  caller : String?,
 ) -> Frame? raise RegexError {
   let work : Array[Frame] = [
     {
@@ -74,7 +77,7 @@ fn Machine::run(
       todo: push(Evaluate(expr), None),
       captures: initial,
       depth,
-      called: None,
+      called: caller,
       marks: Map([]),
       choice: 0,
       accepted: false,
@@ -150,7 +153,7 @@ fn Machine::run(
           Script(body) =>
             todo = push(Evaluate(body), push(VerifyScript(at), tail))
           Scan(keys, body) => {
-            guard self.scan(keys, body, captures, level) is Some(r) else {
+            guard self.scan(keys, body, captures, level, called) is Some(r) else {
               continue
             }
             captures = r.captures
@@ -245,7 +248,7 @@ fn Machine::run(
             let ok = match cond {
               Participates(key) => self.participating(key, captures) is Some(_)
               Asserts(expr) =>
-                if self.run(expr, at, captures, level + 1) is Some(r) {
+                if self.run(expr, at, captures, level + 1, called) is Some(r) {
                   captures = r.captures
                   true
                 } else {
@@ -295,7 +298,7 @@ fn Machine::run(
             let mut ok = false
             for path in paths {
               let (pos, expr) = path
-              if self.run(expr, pos, captures, level + 1) is Some(r) {
+              if self.run(expr, pos, captures, level + 1, called) is Some(r) {
                 ok = true
                 captures = r.captures
                 break
@@ -306,7 +309,7 @@ fn Machine::run(
             }
           }
           Atomic(body) => {
-            guard self.run(body, at, captures, level + 1) is Some(r) else {
+            guard self.run(body, at, captures, level + 1, called) is Some(r) else {
               continue
             }
             if r.reported is Some(_) {
@@ -452,7 +455,7 @@ pub fn Pattern::search_counted(
     if self.utf && at < data.length() && (data[at].to_int() & 0xc0) == 0x80 {
       continue
     }
-    if machine.run(self.root, at, empty, 0) is Some(result) {
+    if machine.run(self.root, at, empty, 0, None) is Some(result) {
       return (
         Some((result.reported.unwrap_or(at), result.at)),
         allowed - machine.remaining,
