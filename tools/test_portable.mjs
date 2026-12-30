@@ -1,4 +1,4 @@
-// Run the same release CLI on Linux, Windows and macOS without shell pipelines.
+// Check one backend per CI job, or run all backends locally without arguments.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
@@ -9,7 +9,10 @@ const [, major, minor, patch, rc] = parsed.map(Number);
 assert.ok(major > 1 || (major === 1 && (minor > 0 || patch > 0 || !parsed[4] || rc >= 3)),
   `expected moonc 1.0.0-rc3 or newer, found ${version}`);
 
-for (const target of ["native", "wasm", "wasm-gc", "js"]) {
+const supported = ["native", "wasm", "wasm-gc", "js"];
+const requested = process.argv.slice(2);
+for (const target of requested.length ? requested : supported) {
+  assert.ok(supported.includes(target), `unsupported backend: ${target}`);
   const cli = (...args) => execFileSync(
     "moon", ["run", "cmd/main", "--target", target, "--release", "--", ...args],
     { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },

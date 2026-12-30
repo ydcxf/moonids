@@ -12,9 +12,32 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-latest]
-    uses: ./.github/workflows/portable.yml
-    with:
-      os: ${{ matrix.os }}
+        target: [native, wasm, wasm-gc, js]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Configure Visual C++ for the Native backend
+        if: runner.os == 'Windows' && matrix.target == 'native'
+        uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
+        with:
+          arch: x64
+      - name: Install the stable MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+      - run: moon version --all
+      - run: moon update
+      - run: moon fmt --check
+      - run: moon check --target ${{ matrix.target }} --deny-warn
+      - run: moon test --target ${{ matrix.target }} --deny-warn
+      - run: moon test --target ${{ matrix.target }} --release --deny-warn
+      - run: moon build cmd/main --target ${{ matrix.target }} --release
+      - name: Verify compiler version and CLI results for ${{ matrix.target }}
+        run: node tools/test_portable.mjs ${{ matrix.target }}
 
   verify:
     runs-on: ubuntu-24.04
