@@ -34,6 +34,20 @@ assert.deepEqual(accepted.alerts.map(entry => entry.alert.signature_id), [650005
 assert.deepEqual(accepted.regions, [{buffer:"payload", start:0, end:4}]);
 assert.equal(inspect(accept, "List", 9001, "UDP").alerts.length, 0);
 assert.equal(inspect(accept.replace("(*ACCEPT)", ""), "Book", 9001, "UDP").alerts.length, 0);
+for (const pattern of [
+  "^(?(DEFINE)(?<word>(?>(?(R&word)Book|List))))(?&word)$",
+  "^(?(DEFINE)(?<word>(?=(?(R)Book|List))[A-Za-z]+))(?&word)$",
+  "^(?(DEFINE)(?<word>B(*COMMIT)X))(?:(?&word)|Book)$",
+  "^(?(?C1)(?=B)Book|Keys)$",
+]) {
+  const probe = accept.replace("^(?>Book(*ACCEPT))Z$", pattern);
+  assert.deepEqual(inspect(probe, "Book", 9001, "UDP").regions, [
+    {buffer:"payload", start:0, end:4},
+  ], pattern);
+  assert.equal(inspect(probe, "List", 9001, "UDP").alerts.length, 0, pattern);
+}
+const badCondition = accept.replace("^(?>Book(*ACCEPT))Z$", "(?(DEFINE)Book|List)");
+assert.ok(inspect(badCondition, "Book", 9001, "UDP").issues.length);
 assert.ok(inspect("invalid","").issues.length);
 assert.ok(inspect(rule, "", 0).error);
 assert.ok(inspect(rule, "a".repeat(8193)).error);

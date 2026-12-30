@@ -70,9 +70,9 @@ jobs:
           END
           cat > installed_wbtest.mbt <<'END'
           ///|
-          test "ACCEPT ends a match inside an atomic group" {
+          fn check_installed_pattern(pattern : String) -> Unit raise {
             let rules = @moonids.load(
-              "alert udp any any -> any 9001 (pcre:\"/^(?>Book(*ACCEPT))Z$/\"; sid:9;)",
+              "alert udp any any -> any 9001 (pcre:\"/\{pattern}/\"; sid:9;)",
               @moonids.Variables::empty(),
             )
             guard rules.engine is Some(engine) else { fail("rule did not compile") }
@@ -90,6 +90,31 @@ jobs:
             assert_eq(hit.matches, [{ start: 0, end: 4, }])
             assert_true(engine.inspect({ ..p, payload: b"List", }).is_empty())
           }
+
+          ///|
+          test "ACCEPT ends a match inside an atomic group" {
+            check_installed_pattern("^(?>Book(*ACCEPT))Z$")
+          }
+
+          ///|
+          test "an atomic group retains the current recursive call" {
+            check_installed_pattern("^(?(DEFINE)(?<word>(?>(?(R&word)Book|List))))(?&word)$")
+          }
+
+          ///|
+          test "a lookahead retains the current recursive call" {
+            check_installed_pattern("^(?(DEFINE)(?<word>(?=(?(R)Book|List))[A-Za-z]+))(?&word)$")
+          }
+
+          ///|
+          test "COMMIT in a failed call preserves the caller fallback" {
+            check_installed_pattern("^(?(DEFINE)(?<word>B(*COMMIT)X))(?:(?&word)|Book)$")
+          }
+
+          ///|
+          test "a conditional callout can precede an atomic lookahead" {
+            check_installed_pattern("^(?(?C1)(?=B)Book|Keys)$")
+          }
           END
       - name: Resolve the unpinned public dependency without a Mooncakes login
         env:
@@ -104,7 +129,7 @@ jobs:
           moon add ydcxf/moonids
           grep -F "\"ydcxf/moonids@$EXPECTED\"" moon.mod
           test -f .mooncakes/ydcxf/moonids/moon.mod
-      - name: Run the atomic ACCEPT regression from the installed package
+      - name: Verify PCRE2 match spans and negative cases in the installed package
         working-directory: consumer
         run: moon test --target all --deny-warn
       - name: Check normalized HTTP alerts on the four installed backends
