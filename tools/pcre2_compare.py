@@ -99,6 +99,19 @@ def comparisons():
         (r"(*UTF)\p{sc:Han}+", "书架42"),
         (r"(*UTF)(?i)k", "K"),
         (r"(*UTF)\N{U+4E66}", "书"),
+        (r"^(?(DEFINE)(?<word>(?>(?(R)Book|List))))(?&word)$", "Book"),
+        (r"^(?(DEFINE)(?<word>(?=(?(R)Book|List))[A-Za-z]+))(?&word)$", "Book"),
+        (r"^(?(DEFINE)(?<word>(?(R)Book|List)))(?&word)$", "Book"),
+        (r"^(?(DEFINE)(?<word>(?>(?(R&word)Book|List))))(?&word)$", "Book"),
+        (r"^(?=(?<name>Book))\k<name>-(?&name)$", "Book-Book"),
+        (r"^\((?:[^()]++|(?R))*\)$", "(Book)"),
+        (r"\((?:[^()]++|(?R))*\)", "(Book(List))"),
+        (r"^(?(?=B)(?>Bo)ok|List)$", "Book"),
+        (r"(?i)^(?<item>book)\s++\k<item>$", "BOOK Book"),
+        (r"(?m)^Book\RList$", "Book\nList"),
+        (r"^(?(DEFINE)(?<word>(?(?=(?(R)Book|List))Book|List)))(?&word)$", "Book"),
+        (r"^(?(DEFINE)(?<word>(?!(?(R)List|Book))Book))(?&word)$", "Book"),
+        (r"^(?(DEFINE)(?<outer>(?>(?&inner)(?(R&outer)k|Z)))(?<inner>(?>(?(R&inner)Boo|Foo))))(?&outer)(?(R)z|)$", "Book"),
         (r"Bo(*ACCEPT)X", "Book"),
         # Immediate success crosses atomic groups but stays inside calls and assertions.
         (r"^(?>Book(*ACCEPT))Z$", "Book"),
@@ -143,6 +156,7 @@ def comparisons():
     if version >= (10, 45):
         examples.extend(
             [
+                (r"^(?<label>Book)(?(DEFINE)(?<word>(*scs:(<label>)(?(R)Book|List))))(?&word)$", "BookBook"),
                 (r"(a)(a)(*scs:(1)\2)", "aa"),
                 (r"(a)(A)(*scs:(1)(?i)\2)", "aA"),
                 (r"\x{ 41 }", "A"),
@@ -156,7 +170,14 @@ def comparisons():
             ]
         )
     if version >= (10, 43):
-        examples.extend([(r"(?<=Bo{1,3})k", "Book"), (r"o{ , 2 }k", "Book"), (r"(*UTF)(?r)(?i)k", "K")])
+        examples.extend(
+            [
+                (r"(?<=Bo{1,3})k", "Book"),
+                (r"(?<!x)(?<=Bo{1,3})k(?!s)", "Book"),
+                (r"o{ , 2 }k", "Book"),
+                (r"(*UTF)(?r)(?i)k", "K"),
+            ]
+        )
     if version >= (10, 45):
         examples.extend([(r"(?[ [a-z] - [aeiou] ])+", "rhythm"), (r"(?[ [a-c] ^ [c-e] ])", "cd")])
     for pattern, example in examples:

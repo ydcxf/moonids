@@ -38,6 +38,30 @@ def add_cases(c):
         ("named_options", r'pcre:"/^(?i:book)(?-i:A)$/";', [b"BookA"], [b"Booka"]),
         ("linebreak", r'pcre:"/^Book\R7$/";', [b"Book\r\n7"], [b"Book7"]),
         ("atomic_accept", r'pcre:"/^(?>Book(*ACCEPT))Z$/";', [b"Book"], [b"List"]),
+        (
+            "recursive_atomic_condition",
+            r'pcre:"/^(?(DEFINE)(?<word>(?>(?(R)Book|List))))(?&word)$/";',
+            [b"Book"],
+            [b"List"],
+        ),
+        (
+            "recursive_assertion_condition",
+            r'pcre:"/^(?(DEFINE)(?<word>(?=(?(R)Book|List))[A-Za-z]+))(?&word)$/";',
+            [b"Book"],
+            [b"List"],
+        ),
+        (
+            "recursive_condition",
+            r'pcre:"/^(?(DEFINE)(?<word>(?(R)Book|List)))(?&word)$/";',
+            [b"Book"],
+            [b"List"],
+        ),
+        (
+            "named_recursive_condition",
+            r'pcre:"/^(?(DEFINE)(?<word>(?>(?(R&word)Book|List))))(?&word)$/";',
+            [b"Book"],
+            [b"List"],
+        ),
     ]
     for i, (title, options, pos, neg) in enumerate(cases):
         port, sid = 9550 + i, 930001 + i
