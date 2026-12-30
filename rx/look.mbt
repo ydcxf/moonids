@@ -10,6 +10,7 @@ fn Parser::bounds(self : Parser, expr : Expr, depth : Int32) -> (Int32, Int32)? 
     Atom(_) | Dot => Some((1, 1))
     UnitByte if (self.flags & UTF) == 0 => Some((1, 1))
     ResetStart
+    | Invoke(_, _, _)
     | Scan(_, _)
     | Control(_, _)
     | Anchor(_, _)

@@ -5,12 +5,14 @@ pub(all) suberror RegexError {
   Syntax(Int32, String)
   Unsupported(Int32, String)
   Limit
+  CalloutAborted(Int32)
 }
 
 ///|
 priv enum Expr {
   Atom(CharSet)
   Control(String, String)
+  Invoke(Int32, String?, Int32)
   Scan(Array[String], Expr)
   Script(Expr)
   UnitByte
@@ -46,6 +48,7 @@ struct Pattern {
 priv struct Parser {
   modes : Modes
   mut chars : Array[Char]
+  byte_positions : Array[Int32]
   labels : Map[Int32, String]
   names : Map[String, Array[Int32]]
   groups : Map[String, Expr]
@@ -258,7 +261,7 @@ fn Parser::quantify(self : Parser, expr : Expr) -> Expr raise RegexError {
     }
     _ => return expr
   }
-  if expr is (Anchor(_, _) | ResetStart) ||
+  if expr is (Anchor(_, _) | ResetStart | Invoke(_, _, _)) ||
     (expr is Control(verb, _) && verb != "ACCEPT") {
     raise Syntax(self.pos, "quantified anchor")
   }
@@ -330,6 +333,7 @@ pub fn compile(
       for b in bytes => b.to_char()
     ],
     modes: modes(),
+    byte_positions: [],
     lookbehinds: [],
     has_branch_reset: false,
     sizing_left: 65536,
@@ -352,6 +356,12 @@ pub fn compile(
   let utf = (p.flags & UTF) != 0
   if utf {
     p.chars = [ for ch in source => ch ]
+    for i, b in bytes {
+      if (b.to_int() & 0xc0) != 0x80 {
+        p.byte_positions.push(i)
+      }
+    }
+    p.byte_positions.push(bytes.length())
   }
   let root = p.expression(0)
   if p.peek() is Some(_) {

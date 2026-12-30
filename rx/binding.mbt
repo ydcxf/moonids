@@ -225,11 +225,6 @@ fn Parser::condition(
   depth : Int32,
 ) -> Condition raise RegexError {
   if self.peek() == Some('?') || self.peek() == Some('*') {
-    // A single callout may precede the assertion. There is no host callback.
-    if self.peek() == Some('?') && self.chars.get(self.pos + 1) == Some('C') {
-      ignore(self.group(depth + 1))
-      self.expect('(')
-    }
     if self.peek() != Some('*') &&
       !(self.peek() == Some('?') &&
       self.chars.get(self.pos + 1) is Some('=' | '!' | '<')) {

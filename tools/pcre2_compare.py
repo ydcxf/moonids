@@ -45,7 +45,7 @@ get_mark = fn("get_mark", addr, ptr)
 message = fn("get_error_message", c.c_int, c.c_int, addr, sp)
 
 
-def search(p, s=b"", start=0, flags=0):
+def search(p, s=b"", start=0, flags=0, context=None):
     if isinstance(p, str):
         p = p.encode()
     if isinstance(s, str):
@@ -59,7 +59,7 @@ def search(p, s=b"", start=0, flags=0):
         return ("bad", pos.value, buffer.value.decode())
     result = create(obj, None)
     try:
-        n = run(obj, s, len(s), start, 0, result, None)
+        n = run(obj, s, len(s), start, 0, result, context)
         if n == -1:
             return None
         if n < 0:
@@ -75,6 +75,98 @@ def search(p, s=b"", start=0, flags=0):
     finally:
         release(result)
         drop(obj)
+
+
+# Test-only view of the public PCRE2-8 callout block, through version 1.
+# The runtime never loads this library. Only read fields needed by the probe.
+class CalloutBlock(c.Structure):
+    _fields_ = [
+        ("version", word),
+        ("number", word),
+        ("capture_top", word),
+        ("capture_last", word),
+        ("offset_vector", ptr),
+        ("mark", ptr),
+        ("subject", ptr),
+        ("subject_length", sp),
+        ("start_match", sp),
+        ("current_position", sp),
+        ("pattern_position", sp),
+        ("next_item_length", sp),
+        ("callout_string_offset", sp),
+        ("callout_string_length", sp),
+        ("callout_string", ptr),
+    ]
+
+
+CALLBACK = c.CFUNCTYPE(c.c_int, c.POINTER(CalloutBlock), ptr)
+make_context = fn("match_context_create", ptr, ptr)
+set_callout = fn("set_callout", c.c_int, ptr, CALLBACK, ptr)
+drop_context = fn("match_context_free", None, ptr)
+
+
+def observe_callouts(pattern, subject, code):
+    events = []
+
+    @CALLBACK
+    def visit(block, _):
+        b = block.contents
+        text = c.string_at(b.callout_string, b.callout_string_length) if b.callout_string else None
+        events.append((b.number, text, b.start_match, b.current_position, b.pattern_position))
+        return code
+
+    ctx = make_context(None)
+    if not ctx:
+        raise MemoryError("cannot allocate match context")
+    try:
+        if set_callout(ctx, visit, None):
+            raise ValueError("cannot install reference callback")
+        result = search(pattern, subject, context=ctx)
+        if code < 0:
+            if result != ("error", code):
+                raise ValueError((pattern, code, result))
+            result = None
+        if result is not None and not isinstance(result[0], list):
+            raise ValueError((pattern, result))
+        return result[0][0] if result is not None else None, events
+    finally:
+        drop_context(ctx)
+
+
+def callout_cases():
+    # Use anchored inputs so start-of-match optimizations cannot skip attempts.
+    return [
+        (r"^Bo(?C7)ok$", "Book", 0),
+        (r"^Bo(?C'check')ok$", "Book", 0),
+        (r"^Bo(?C'it''s')ok$", "Book", 0),
+        (r"^(?C)Book$", "Book", 0),
+        (r"^(?C0)Book$", "Book", 0),
+        (r"^(?C{hello}}a})Book$", "Book", 0),
+        (r"^B(?C42)ook|^Book$", "Book", 1),
+        (r"^B(?C42)ook|^Book$", "Book", -37),
+        (r"^(?(?C1)(?=B)Book|List)$", "Book", 1),
+        (r"^(?(?C1)(?=B)Book|List)$", "List", 1),
+        (r"^(?(?C1)(?=B)Book|List)$", "List", 0),
+        (r"^(?=(B)(?C3))Book$", "Book", 0),
+        (r"^(?(DEFINE)(?<part>B(?C1)oo))(?&part)k$", "Book", 0),
+        (r"^B\K(?C2)oo(?C3)k$", "Book", 0),
+        (r"(*UTF)^书(?C'书')架$", "书架", 0),
+        (r"^Bo(*MARK:x)(?C4)ok$", "Book", 0),
+        (r"^Bo(?C'')ok$", "Book", 0),
+        (r"^B(?C1)o(?C2)ok$", "Book", 1),
+        (r"^(B)(oo)?(?C9)k$", "Book", 0),
+        (r"^B(?C3)o(?C1)ok$", "Book", 0),
+        (r"^B(?C1)(?C2)ook$", "Book", 0),
+        (r"(?x)^B (?C1)   oo k$", "Book", 0),
+        (r"^(?=B(?C1)oo)Book|^Book$", "Book", 1),
+        (r"^B(?C3)bo|^Bo(?C4)ok$", "Book", 0),
+        (r"^(?C255)Book$", "Book", 0),
+        (r"^B(?C#section#)ook$", "Book", 0),
+        (r"^B(?C'书')ook$", "Book", 0),
+        (r"^B(?C1)ook|^Book$", "Book", 1),
+        (r"^Bo(?C{foo})ok$", "Book", -37),
+        (r"^(?C7)(?:(?=B)Book|List)$", "Book", 0),
+    ]
 
 
 def backtracking_examples():
@@ -432,6 +524,10 @@ def invalid_patterns():
         r"^(Book)(?P=-1)$",
         r"^(Book)\g{01 0}$",
         r"^(Book)\g{ - 1 }$",
+        r"(?C1)+Book",
+        r"(?C256)Book",
+        r"(?C'open)Book",
+        r"(?C1)?Book",
         r"(?<=B*)ook",
         r"(?=Bo\Kok)",
         r"(?<name>Book)(?<name>List)",
@@ -467,6 +563,32 @@ fn compare(
     assert_true(result is None)
     assert_eq(re.search(data), None)
   }
+}
+
+///|
+fn check_callouts(
+  pattern : String,
+  subject : String,
+  response : Int32,
+  expected : (Int32, Int32)?,
+  events : Array[(Int32, String?, Int32, Int32, Int32)],
+) -> Unit raise {
+  let re = @rx.compile(pattern)
+  let seen = []
+  let mut abort_code = 0
+  let hit = re.search_captures(@utf8.encode(subject), callout=fn(c) {
+    seen.push((c.number, c.text, c.start_match, c.current_position, c.pattern_position))
+    response
+  }) catch {
+    @rx.CalloutAborted(code) => {
+      abort_code = code
+      None
+    }
+    other => raise other
+  }
+  assert_eq(abort_code, response.min(0))
+  assert_eq(if hit is Some(match_result) { match_result.get(0) } else { None }, expected)
+  assert_eq(seen, events)
 }
 """
 
@@ -520,9 +642,23 @@ with tempfile.TemporaryDirectory(prefix="moonids-regex-") as folder:
             f'  let accepted = try {{ ignore(@rx.compile({quote(pattern)})); true }} catch {{ _ => false }}\n'
             f'  assert_false(accepted)\n}}\n'
         )
+    rejected = len(tests) - spans
+    for i, (pattern, subject, code) in enumerate(callout_cases()):
+        span, events = observe_callouts(pattern, subject, code)
+        answer = "None" if span is None else f"Some({span})"
+        items = []
+        for number, text, start, cursor, pos in events:
+            label = "None" if text is None else "Some(" + quote(text.decode()) + ")"
+            items.append(f"({number}, {label}, {start}, {cursor}, {pos})")
+        name = quote(f"callout {i} {pattern!r} returning {code}")
+        tests.append(
+            f'///|\ntest {name} {{\n'
+            f'  check_callouts({quote(pattern)}, {quote(subject)}, {code}, {answer}, [{", ".join(items)}])\n}}\n'
+        )
     print(
         f"PCRE2 {version_text.value.decode()}, {len(counts)} expressions, {spans} byte span checks, "
-        f"{slot_count} additional capture slots, {len(tests) - spans} compile rejections on {args.target}",
+        f"{slot_count} additional capture slots, {rejected} compile rejections, "
+        f"{len(callout_cases())} callout traces on {args.target}",
         flush=True,
     )
     (target / "oracle_test.mbt").write_text(CHECK_CAPTURES + "\n".join(tests), encoding="utf8")

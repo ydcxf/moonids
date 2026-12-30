@@ -40,15 +40,19 @@ pub fn Captures::mark(self : Captures) -> String? {
 
 ///|
 /// Search with the same limits and offsets as search, retaining every group.
-/// The packet matcher can use search_counted without copying capture results.
+/// For an explicit callout, return zero to proceed, a positive value to
+/// reject this path, or a negative value to raise CalloutAborted(code).
+/// No callback is registered by default. The matcher shares its normal budget.
 pub fn Pattern::search_captures(
   self : Pattern,
   data : BytesView,
   from~ : Int32 = 0,
   limit~ : Int32 = 350000,
   depth_limit~ : Int32 = 64,
+  callout? : (Callout) -> Int32,
 ) -> Captures? raise RegexError {
-  guard self.execute(data, from, limit, depth_limit).0 is Some((at, frame)) else {
+  guard self.execute(data, from, limit, depth_limit, callout).0
+    is Some((at, frame)) else {
     return None
   }
   let offsets = frame.captures.copy()

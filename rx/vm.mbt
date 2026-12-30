@@ -61,6 +61,8 @@ priv struct Machine {
   depth_limit : Int32
   mut remaining : Int32
   mut skip : Int32
+  mut attempt : Int32
+  callback : ((Callout) -> Int32)?
 }
 
 ///|
@@ -198,6 +200,27 @@ fn Machine::run(
               }
               Miss | Backtrack("THEN", _) => continue
               Backtrack(verb, dest) => todo = push(Cut(verb, dest), tail)
+            }
+          Invoke(number, text, position) =>
+            if self.callback is Some(visit) {
+              let code = visit({
+                number,
+                text,
+                pattern_position: position,
+                start_match: self.attempt,
+                current_position: at,
+                captures: {
+                  offsets: captures,
+                  names: self.names,
+                  label: marks.last,
+                },
+              })
+              if code < 0 {
+                raise CalloutAborted(code)
+              }
+              if code > 0 {
+                continue
+              }
             }
           Control(verb, label) => {
             if label != "" && verb != "SKIP" {
@@ -503,7 +526,7 @@ pub fn Pattern::search_counted(
   limit : Int32,
   depth_limit : Int32,
 ) -> ((Int32, Int32)?, Int32) raise RegexError {
-  let (result, cost) = self.execute(data, from, limit, depth_limit)
+  let (result, cost) = self.execute(data, from, limit, depth_limit, None)
   let span = match result {
     Some((at, frame)) => Some((frame.reported.unwrap_or(at), frame.at))
     None => None
@@ -518,6 +541,7 @@ fn Pattern::execute(
   from : Int32,
   limit : Int32,
   depth_limit : Int32,
+  callback : ((Callout) -> Int32)?,
 ) -> ((Int32, Frame)?, Int32) raise RegexError {
   guard from >= 0 && from <= data.length() else { return (None, 0) }
   if self.utf {
@@ -535,6 +559,8 @@ fn Pattern::execute(
     names: self.names,
     start: from,
     remaining: allowed,
+    attempt: from,
+    callback,
     skip: 0,
     depth_limit: depth_limit.min(128).min(self.modes.depth),
   }
@@ -547,6 +573,7 @@ fn Pattern::execute(
     if self.utf && at < data.length() && (data[at].to_int() & 0xc0) == 0x80 {
       continue
     }
+    machine.attempt = at
     match machine.run(self.root, at, empty, 0, None, initial) {
       Found(result) => return (Some((at, result)), allowed - machine.remaining)
       Backtrack("COMMIT", _) => break

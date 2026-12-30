@@ -14,9 +14,19 @@ pub(all) suberror RegexError {
   Syntax(Int32, String)
   Unsupported(Int32, String)
   Limit
+  CalloutAborted(Int32)
 }
 
 // Types and methods
+pub struct Callout {
+  number : Int32
+  text : String?
+  pattern_position : Int32
+  start_match : Int32
+  current_position : Int32
+  captures : Captures
+}
+
 type Captures
 pub fn Captures::get(Self, Int32) -> (Int32, Int32)?
 pub fn Captures::mark(Self) -> String?
@@ -25,7 +35,7 @@ pub fn Captures::to_array(Self) -> Array[(Int32, Int32)?]
 
 type Pattern
 pub fn Pattern::search(Self, BytesView, from? : Int32, limit? : Int32, depth_limit? : Int32) -> (Int32, Int32)? raise RegexError
-pub fn Pattern::search_captures(Self, BytesView, from? : Int32, limit? : Int32, depth_limit? : Int32) -> Captures? raise RegexError
+pub fn Pattern::search_captures(Self, BytesView, from? : Int32, limit? : Int32, depth_limit? : Int32, callout? : (Callout) -> Int32) -> Captures? raise RegexError
 pub fn Pattern::search_counted(Self, BytesView, Int32, Int32, Int32) -> ((Int32, Int32)?, Int32) raise RegexError
 
 // Type aliases

@@ -79,6 +79,8 @@ fn Builder::regex(
     @rx.Unsupported(i, why) | @rx.Syntax(i, why) =>
       raise @rules.Invalid(token.location, "pcre byte \{i}: \{why}")
     @rx.Limit => raise @rules.Invalid(token.location, "pcre compile limit")
+    @rx.CalloutAborted(_) =>
+      raise @rules.Invalid(token.location, "pcre callout aborted")
   }
   self.add(Regular(re))
   if re.buffer is Some(name) {

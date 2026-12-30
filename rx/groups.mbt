@@ -35,7 +35,7 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
       | "MARK"
       | "" => {
         let label = if self.eat(':') {
-          self.until(')')
+          self.label_text(self.until(')'))
         } else {
           self.expect(')')
           ""
@@ -105,27 +105,7 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
         reset = true
         self.has_branch_reset = true
       }
-      'C' => {
-        // A callout with no installed callback always proceeds.
-        if self.peek() is Some('0'..<='9') {
-          if self.number() > 255 {
-            raise Syntax(self.pos, "callout number too large")
-          }
-        } else if self.peek() is Some(delim) && delim != ')' {
-          if !(delim is ('\'' | '"' | '^' | '%' | '#' | '$' | '{' | '\u0060')) {
-            raise Syntax(self.pos, "invalid callout delimiter")
-          }
-          self.pos += 1
-          let close = if delim == '{' { '}' } else { delim }
-          while true {
-            if self.take() == close && !self.eat(close) {
-              break
-            }
-          }
-        }
-        self.expect(')')
-        return Sequence([])
-      }
+      'C' => return self.callout(false)
       '+' | '-' if self.peek() is Some('0'..<='9') => {
         self.pos -= 1
         return self.call(self.resolve(self.until(')')))
@@ -176,7 +156,19 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
         return self.call(index.to_string())
       }
       '(' => {
+        // The optional callout belongs to the enclosing branch. Rejecting
+        // it skips the entire conditional, including its false arm.
+        let before = if self.peek() == Some('?') &&
+          self.chars.get(self.pos + 1) == Some('C') {
+          self.pos += 2
+          Some(self.callout(true))
+        } else {
+          None
+        }
         let id = self.condition(depth)
+        if before is Some(_) && !(id is Asserts(_)) {
+          raise Syntax(self.pos, "expected assertion after callout")
+        }
         let yes = self.sequence(depth)
         let no = if self.eat('|') {
           if id is Definition {
@@ -188,7 +180,12 @@ fn Parser::group(self : Parser, depth : Int32) -> Expr raise RegexError {
         }
         self.expect(')')
         self.flags = saved
-        return Conditional(id, yes, no)
+        let condition = Conditional(id, yes, no)
+        return if before is Some(visit) {
+          Sequence([visit, condition])
+        } else {
+          condition
+        }
       }
       'i' | 'm' | 's' | 'x' | 'n' | 'J' | 'U' | 'r' | 'a' | '^' | '-' => {
         self.pos -= 1
