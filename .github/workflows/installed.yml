@@ -115,6 +115,11 @@ jobs:
           test "a conditional callout can precede an atomic lookahead" {
             check_installed_pattern("^(?(?C1)(?=B)Book|Keys)$")
           }
+
+          ///|
+          test "NOTEMPTY rejects an empty result after a start reset" {
+            check_installed_pattern("(*NOTEMPTY)^(?:Book|List\\K)$")
+          }
           END
       - name: Resolve the unpinned public dependency without a Mooncakes login
         env:

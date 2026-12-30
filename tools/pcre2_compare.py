@@ -68,6 +68,23 @@ def search(p, s=b"", start=0, flags=0):
         drop(obj)
 
 
+def backtracking_examples():
+    # Hold the call and assertion contexts constant while varying the verb.
+    templates = [
+        r"^(?(DEFINE)(?<word>B(*{verb})X))(?:(?&word)|Book)$",
+        r"^(?(DEFINE)(?<word>B(*{verb})X|Book))(?&word)$",
+        r"^(?(DEFINE)(?<word>B(*{verb})|Book))(?:(?&word)k|Book)$",
+        r"^(?=(?:B(*{verb})X|Book))Book$|^Bo",
+        r"^(?>B(*{verb})X|Book)$|^Bo",
+        r"^(?!(?:B(*{verb})X|Book))Book$|^Bo",
+        r"^(?(?=B(*{verb})X)X|Book)$|^Bo",
+        r"^(?(DEFINE)(?<word>o(*{verb})X|Book))B?(?&word)$",
+    ]
+    for verb in ("COMMIT", "PRUNE", "SKIP", "THEN"):
+        for pattern in templates:
+            yield pattern.format(verb=verb), "Book"
+
+
 def comparisons():
     # Each expression has a targeted example in addition to shared near-misses.
     examples = [
@@ -99,6 +116,7 @@ def comparisons():
         (r"(*UTF)\p{sc:Han}+", "书架42"),
         (r"(*UTF)(?i)k", "K"),
         (r"(*UTF)\N{U+4E66}", "书"),
+        # Lookarounds and atomic groups inside recursive calls.
         (r"^(?(DEFINE)(?<word>(?>(?(R)Book|List))))(?&word)$", "Book"),
         (r"^(?(DEFINE)(?<word>(?=(?(R)Book|List))[A-Za-z]+))(?&word)$", "Book"),
         (r"^(?(DEFINE)(?<word>(?(R)Book|List)))(?&word)$", "Book"),
@@ -112,38 +130,7 @@ def comparisons():
         (r"^(?(DEFINE)(?<word>(?(?=(?(R)Book|List))Book|List)))(?&word)$", "Book"),
         (r"^(?(DEFINE)(?<word>(?!(?(R)List|Book))Book))(?&word)$", "Book"),
         (r"^(?(DEFINE)(?<outer>(?>(?&inner)(?(R&outer)k|Z)))(?<inner>(?>(?(R&inner)Boo|Foo))))(?&outer)(?(R)z|)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*COMMIT)X))(?:(?&word)|Book)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*COMMIT)X|Book))(?&word)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*COMMIT)|Book))(?:(?&word)k|Book)$", "Book"),
-        (r"^(?=(?:B(*COMMIT)X|Book))Book$|^Bo", "Book"),
-        (r"^(?>B(*COMMIT)X|Book)$|^Bo", "Book"),
-        (r"^(?!(?:B(*COMMIT)X|Book))Book$|^Bo", "Book"),
-        (r"^(?(?=B(*COMMIT)X)X|Book)$|^Bo", "Book"),
-        (r"^(?(DEFINE)(?<word>o(*COMMIT)X|Book))B?(?&word)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*PRUNE)X))(?:(?&word)|Book)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*PRUNE)X|Book))(?&word)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*PRUNE)|Book))(?:(?&word)k|Book)$", "Book"),
-        (r"^(?=(?:B(*PRUNE)X|Book))Book$|^Bo", "Book"),
-        (r"^(?>B(*PRUNE)X|Book)$|^Bo", "Book"),
-        (r"^(?!(?:B(*PRUNE)X|Book))Book$|^Bo", "Book"),
-        (r"^(?(?=B(*PRUNE)X)X|Book)$|^Bo", "Book"),
-        (r"^(?(DEFINE)(?<word>o(*PRUNE)X|Book))B?(?&word)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*SKIP)X))(?:(?&word)|Book)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*SKIP)X|Book))(?&word)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*SKIP)|Book))(?:(?&word)k|Book)$", "Book"),
-        (r"^(?=(?:B(*SKIP)X|Book))Book$|^Bo", "Book"),
-        (r"^(?>B(*SKIP)X|Book)$|^Bo", "Book"),
-        (r"^(?!(?:B(*SKIP)X|Book))Book$|^Bo", "Book"),
-        (r"^(?(?=B(*SKIP)X)X|Book)$|^Bo", "Book"),
-        (r"^(?(DEFINE)(?<word>o(*SKIP)X|Book))B?(?&word)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*THEN)X))(?:(?&word)|Book)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*THEN)X|Book))(?&word)$", "Book"),
-        (r"^(?(DEFINE)(?<word>B(*THEN)|Book))(?:(?&word)k|Book)$", "Book"),
-        (r"^(?=(?:B(*THEN)X|Book))Book$|^Bo", "Book"),
-        (r"^(?>B(*THEN)X|Book)$|^Bo", "Book"),
-        (r"^(?!(?:B(*THEN)X|Book))Book$|^Bo", "Book"),
-        (r"^(?(?=B(*THEN)X)X|Book)$|^Bo", "Book"),
-        (r"^(?(DEFINE)(?<word>o(*THEN)X|Book))B?(?&word)$", "Book"),
+        *backtracking_examples(),
         (r"^(?(DEFINE)(?<outer>(?&inner)|Book)(?<inner>B(*SKIP)X))(?&outer)$", "Book"),
         (r"^(?(DEFINE)(?<word>B(*MARK:here)o(*SKIP:here)X))(?&word)$|^Book", "Book"),
         (r"^(?(DEFINE)(?<word>(?>B(*COMMIT)X)))(?&word)$|^Book", "Book"),
@@ -163,6 +150,7 @@ def comparisons():
         (r"(?<VERSION>Book)(?(VERSION)7|8)", "Book7"),
         (r"(Book)(?(01)7|8)", "Book7"),
         (r"^(?<t>(?(R01)B|A(?&t)))$", "AB"),
+        # Extended comments, Unicode whitespace and equals in leading groups.
         ("(*CR)(?x)^Bo# comment\rok$", "Book"),
         ("(*CRLF)(?x)^Bo# comment\nok$", "Book"),
         ("(*ANYCRLF)(?x)^Bo#\rok$", "Book"),
@@ -187,6 +175,7 @@ def comparisons():
         (r"(?x)^Bo\#ok$", "Bo#ok"),
         (r"(?x)^Bo[#]ok$", "Bo#ok"),
         (r"\bBook\b", "Book"),
+        # Group zero may have a reset start, including through a subroutine.
         (r"(*NOTEMPTY)^Book\K$", "Book"),
         (r"(*NOTEMPTY_ATSTART)^Book\K$", "Book"),
         (r"(*NOTEMPTY)^Book\K$|^Bo", "Book"),
@@ -359,22 +348,29 @@ with tempfile.TemporaryDirectory(prefix="moonids-regex-") as folder:
             shutil.copyfile(path, target / path.name)
     tests = []
     counts = set()
+    seen = set()
     for i, (pattern, subject) in enumerate(comparisons()):
+        if (pattern, subject) in seen:
+            raise ValueError(("duplicate comparison", pattern, subject))
+        seen.add((pattern, subject))
         counts.add(pattern)
         result = search(pattern, subject)
         if result is not None and not isinstance(result[0], int):
             raise ValueError((pattern, subject, result))
         answer = "None" if result is None else f"Some({result})"
+        name = quote(f"reference {i} {pattern!r} on {subject!r}")
         tests.append(
-            f'///|\ntest "reference {i}" {{\n  assert_eq(@rx.compile({quote(pattern)}).search(@utf8.encode({quote(subject)})), {answer})\n}}\n'
+            f'///|\ntest {name} {{\n'
+            f'  assert_eq(@rx.compile({quote(pattern)}).search(@utf8.encode({quote(subject)})), {answer})\n}}\n'
         )
     spans = len(tests)
     for i, pattern in enumerate(invalid_patterns()):
         result = search(pattern)
         if result is None or result[0] != "bad":
             raise ValueError(("reference accepted invalid pattern", pattern, result))
+        name = quote(f"reject {i} {pattern!r}")
         tests.append(
-            f'///|\ntest "reject {i}" {{\n'
+            f'///|\ntest {name} {{\n'
             f'  let accepted = try {{ ignore(@rx.compile({quote(pattern)})); true }} catch {{ _ => false }}\n'
             f'  assert_false(accepted)\n}}\n'
         )
