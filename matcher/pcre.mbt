@@ -126,19 +126,19 @@ fn Regex::search(
   ignore(ctx.spend(cost))
   match result {
     Some(_) if self.negated => None
-    Some((a, b)) =>
-      Some(
-        found(
-          state,
-          a + base,
-          b + base,
-          if a + base < data.length() {
-            Some(a + base + 1)
-          } else {
-            None
-          },
-        ),
-      )
+    Some((a, b)) => {
+      // A subroutine in lookaround can use \K to report a start past
+      // the end. Keep the cursor and an empty packet span at that end.
+      if a > b && ctx.steps is Some(_) {
+        ctx.log("[pcre] raw offsets (\{a + base},\{b + base})")
+      }
+      let left = a.min(b) + base
+      // A lookbehind can also reset the start before the search cursor.
+      // Retrying a later condition must always move the search forward.
+      let retry = left.max(from)
+      let next = if retry < data.length() { Some(retry + 1) } else { None }
+      Some(found(state, left, b + base, next))
+    }
     None if self.negated => Some(advance(state))
     None => None
   }

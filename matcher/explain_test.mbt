@@ -128,3 +128,22 @@ test "O opts out of a local regex cap but cannot override the rule budget" {
   assert_true(hard.inspect(packet(b"Book")).is_empty())
   assert_eq(hard.limited_sids(), [7U])
 }
+
+///|
+test "a reversed regex offset pair keeps the end cursor and a valid span" {
+  let options = "pcre:\"/^(?(DEFINE)(?<part>Bo\\Ko))(?=(?&part))B/\"; content:\"ook\"; within:3;"
+  let e = @matcher.Engine::from_rules([test_rule(options)])
+  guard e.inspect(packet(b"Book")) is [hit] else { fail("missing match") }
+  assert_eq(hit.matches, [{ start: 1, end: 1, }, { start: 1, end: 4, }])
+  assert_true(trace(options, b"Book").contains("[pcre] raw offsets (2,1)"))
+}
+
+///|
+test "retry after a lookbehind reset advances beyond the last attempt" {
+  let options = "pcre:\"/(?(DEFINE)(?<part>B\\Ko))(?<=(?&part))o/\"; content:\"z\"; within:1;"
+  let e = @matcher.Engine::from_rules([test_rule(options)], match_limit=2000)
+  assert_true(e.inspect(packet(b"Book")).is_empty())
+  assert_true(e.limited_sids().is_empty())
+  guard e.inspect(packet(b"BookBooz")) is [hit] else { fail("missing retry") }
+  assert_eq(hit.matches, [{ start: 5, end: 7, }, { start: 7, end: 8, }])
+}

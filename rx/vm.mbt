@@ -121,11 +121,13 @@ fn Machine::run(
       raise Limit
     }
     guard frame.todo is Some({ task, tail, }) else {
+      // A reset (\K) changes group zero even if the engine consumed bytes.
+      let begin = frame.reported.unwrap_or(start)
       if depth == 0 &&
-        frame.at == start &&
+        frame.at == begin &&
         (
           self.modes.nonempty ||
-          (self.modes.nonempty_at_start && start == self.start)
+          (self.modes.nonempty_at_start && begin == self.start)
         ) {
         continue
       }
@@ -330,6 +332,11 @@ fn Machine::run(
                 Found(r) => {
                   ok = true
                   captures = r.captures
+                  // A called group may reset the start inside a positive
+                  // assertion. Direct resets in the assertion are invalid.
+                  if positive && r.reported is Some(_) {
+                    reported = r.reported
+                  }
                   break
                 }
                 Miss | Backtrack("THEN", _) => continue
@@ -450,7 +457,8 @@ fn Machine::run(
 
 ///|
 /// Search left to right. Limit is distinct from a failed match, including
-/// for callers evaluating a negated expression.
+/// for callers evaluating a negated expression. Returns raw group-zero
+/// offsets. A reset inside a called lookahead can put the start past the end.
 pub fn Pattern::search(
   self : Pattern,
   data : BytesView,

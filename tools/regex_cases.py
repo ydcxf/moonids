@@ -98,6 +98,12 @@ def add_cases(c):
             [b"A=B"],
             [b"A-B"],
         ),
+        (
+            "reset_nonempty",
+            r'pcre:"/(*NOTEMPTY)^Book\K[0-9]*$/";',
+            [b"Book7"],
+            [b"Book"],
+        ),
     ]
     for i, (title, options, pos, neg) in enumerate(cases):
         port, sid = 9550 + i, 930001 + i

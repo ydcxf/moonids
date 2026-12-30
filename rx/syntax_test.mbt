@@ -83,3 +83,24 @@ test "equals inside a leading assertion, atomic group or label stays literal" {
   assert_eq(find("(*LIMIT_MATCH=50)(*pla:B=)B=", b"B="), Some((0, 2)))
   assert_true(invalid("(*LIMIT_MATCH=N)Book"))
 }
+
+///|
+test "NOTEMPTY checks the reported group zero after a reset" {
+  assert_eq(find("(*NOTEMPTY)^Book\\K$", b"Book"), None)
+  assert_eq(find("(*NOTEMPTY_ATSTART)^Book\\K$", b"Book"), Some((4, 4)))
+  assert_eq(find("(*NOTEMPTY)^(?>Book\\K)(*ACCEPT)", b"Book"), None)
+  assert_eq(find("(*NOTEMPTY)(?:B\\K|Book)", b"Book"), Some((0, 4)))
+  assert_eq(find("(*NOTEMPTY)(?:B\\K|o)", b"Book"), Some((1, 2)))
+  assert_eq(find("(*NOTEMPTY)Bo\\Kok", b"Book"), Some((2, 4)))
+}
+
+///|
+test "a called reset propagates through positive lookaround only on success" {
+  let def = "(?(DEFINE)(?<part>Bo\\Ko))"
+  assert_eq(find(def + "(?=(?&part))Book", b"Book"), Some((2, 4)))
+  assert_eq(find(def + "(?<=(?&part))k", b"Book"), Some((2, 4)))
+  assert_eq(find(def + "(?=(?&part))B", b"Book"), Some((2, 1)))
+  assert_eq(find(def + "(?(?=(?&part))Book|List)", b"Book"), Some((0, 4)))
+  assert_eq(find(def + "(?=(?&part))X|Book", b"Book"), Some((0, 4)))
+  assert_true(invalid("(?=Bo\\Kok)Book"))
+}

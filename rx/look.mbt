@@ -9,8 +9,12 @@ fn Parser::bounds(self : Parser, expr : Expr, depth : Int32) -> (Int32, Int32)? 
   match expr {
     Atom(_) | Dot => Some((1, 1))
     UnitByte if (self.flags & UTF) == 0 => Some((1, 1))
-    Scan(_, _) | Control(_, _) | Anchor(_, _) | Look(_, _, _, _) | EndAt(_) =>
-      Some((0, 0))
+    ResetStart
+    | Scan(_, _)
+    | Control(_, _)
+    | Anchor(_, _)
+    | Look(_, _, _, _)
+    | EndAt(_) => Some((0, 0))
     Script(e) | Capture(_, e) | Atomic(e) => self.bounds(e, depth + 1)
     Reference(id, _) => {
       guard self.groups.get(id) is Some(e) else { return None }
