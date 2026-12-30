@@ -55,7 +55,7 @@ fn Parser::directives(self : Parser) -> Unit raise RegexError {
       "CRLF" => self.modes.newline = Pair
       // This interpreter has neither a JIT nor compile-time possessification.
       "NO_JIT" | "NO_AUTO_POSSESS" | "NO_START_OPT" | "NO_DOTSTAR_ANCHOR" => ()
-      _ if tag.split_once("=") is Some((key, value)) => {
+      _ if tag.has_prefix("LIMIT_") && tag.split_once("=") is Some((key, value)) => {
         let mut limit = 0
         if value.is_empty() {
           raise Syntax(begin, "missing limit")
@@ -99,23 +99,31 @@ fn Machine::newline(self : Machine, at : Int32, bsr~ : Bool = false) -> Int32 {
   } else {
     self.modes.newline
   }
-  match mode {
+  let width = mode.width(c, c == 13 && self.data.get(next) == Some(b'\n'))
+  if width == 1 {
+    next - at
+  } else {
+    width
+  }
+}
+
+///|
+/// Return the number of code points in the newline. Pattern comments
+/// advance in parser units, whereas the matcher needs a byte count.
+fn Newlines::width(self : Newlines, c : Int32, crlf : Bool) -> Int32 {
+  match self {
     Lf => if c == 10 { 1 } else { 0 }
     Cr => if c == 13 { 1 } else { 0 }
     Null => if c == 0 { 1 } else { 0 }
-    _ => {
-      if c == 13 && self.data.get(next) == Some(b'\n') {
-        return 2
-      }
-      if mode is Pair {
-        return 0
-      }
-      if c == 10 || c == 13 || (mode is AnyLine && vertical(c)) {
-        next - at
+    Pair => if crlf { 2 } else { 0 }
+    AnyCRLF | AnyLine =>
+      if crlf {
+        2
+      } else if c == 10 || c == 13 || (self is AnyLine && vertical(c)) {
+        1
       } else {
         0
       }
-    }
   }
 }
 

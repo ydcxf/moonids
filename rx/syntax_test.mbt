@@ -52,3 +52,34 @@ test "positive assertion captures can be retried only in non-atomic mode" {
   assert_eq(find("(*napla:(ab|a))\\1b", b"ab"), Some((0, 2)))
   assert_eq(find("(*atomic:a|ab)b", b"ab"), Some((0, 2)))
 }
+
+///|
+test "extended comments end only at the selected newline" {
+  assert_eq(find("(*CR)(?x)^Bo# note\rok$", b"Book"), Some((0, 4)))
+  assert_eq(find("(*CRLF)(?x)^Bo# note\nok$", b"Book"), Some((0, 2)))
+  assert_eq(find("(*CRLF)(?x)^Bo# note\r\nok$", b"Book"), Some((0, 4)))
+  assert_eq(find("(*NUL)(?x)^Bo#\u0000ok$", b"Book"), Some((0, 4)))
+  assert_eq(find("(*ANYCRLF)(?x)^Bo#\rok$", b"Book"), Some((0, 4)))
+  assert_eq(find("(*UTF)(*ANY)(?x)^Bo#\u2028ok$", b"Book"), Some((0, 4)))
+  assert_eq(find("(*UTF)(?x)^Bo#\u2028ok$", b"Book"), Some((0, 2)))
+}
+
+///|
+test "extended mode skips pattern whitespace without stripping literals" {
+  for space in ["\u000b", "\u0085", "\u200e", "\u200f", "\u2028", "\u2029"] {
+    assert_eq(find("(*UTF)(?x)^Bo" + space + "ok$", b"Book"), Some((0, 4)))
+  }
+  assert_eq(find("(*UTF)(?x)^Bo\u00a0ok$", b"Book"), None)
+  assert_eq(find("(*UTF)(?x)^Bo\u200bok$", b"Book"), None)
+  assert_eq(find("(?x)^Bo\\#ok$", b"Bo#ok"), Some((0, 5)))
+  assert_eq(find("(?x)^Bo[#]ok$", b"Bo#ok"), Some((0, 5)))
+}
+
+///|
+test "equals inside a leading assertion, atomic group or label stays literal" {
+  assert_eq(find("(*pla:Book=)Book=", b"Book="), Some((0, 5)))
+  assert_eq(find("(*atomic:A=B)", b"A=B"), Some((0, 3)))
+  assert_eq(find("(*MARK:a=b)Book", b"Book"), Some((0, 4)))
+  assert_eq(find("(*LIMIT_MATCH=50)(*pla:B=)B=", b"B="), Some((0, 2)))
+  assert_true(invalid("(*LIMIT_MATCH=N)Book"))
+}

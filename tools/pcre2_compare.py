@@ -163,6 +163,30 @@ def comparisons():
         (r"(?<VERSION>Book)(?(VERSION)7|8)", "Book7"),
         (r"(Book)(?(01)7|8)", "Book7"),
         (r"^(?<t>(?(R01)B|A(?&t)))$", "AB"),
+        ("(*CR)(?x)^Bo# comment\rok$", "Book"),
+        ("(*CRLF)(?x)^Bo# comment\nok$", "Book"),
+        ("(*ANYCRLF)(?x)^Bo#\rok$", "Book"),
+        ("(*NUL)(?x)^Bo#\u0000ok$", "Book"),
+        ("(*ANY)(?x)^Bo#\u000bok$", "Book"),
+        ("(*UTF)(*ANY)(?x)^Bo#\u2028ok$", "Book"),
+        ("(*UTF)(?x)^Bo\u2028ok$", "Book"),
+        ("(?x)^Bo\u000bok$", "Book"),
+        ("(*UTF)(?x)^Bo\u0085ok$", "Book"),
+        ("(*UTF)(?x)^Bo\u200eok$", "Book"),
+        ("(*UTF)(?x)^Bo\u00a0ok$", "Book"),
+        ("(*UTF)(?x)^Bo\u200bok$", "Book"),
+        ("(*UTF)(?x)^Bo\u200fok$", "Book"),
+        ("(*UTF)(?x)^Bo\u2029ok$", "Book"),
+        ("(?x)^Bo\u0085ok$", "Book"),
+        (r"(*pla:Book=)Book=", "Book="),
+        (r"(*atomic:A=B)", "A=B"),
+        (r"(*MARK:a=b)Book", "Book"),
+        (r"(*LIMIT_MATCH=50)(*pla:B=)B=", "B="),
+        ("(*CRLF)(?x)^Bo# note\r\nok$", "Book"),
+        ("(*UTF)(?x)^Bo#\u2028ok$", "Book"),
+        (r"(?x)^Bo\#ok$", "Bo#ok"),
+        (r"(?x)^Bo[#]ok$", "Bo#ok"),
+        (r"\bBook\b", "Book"),
         (r"Bo(*ACCEPT)X", "Book"),
         # Immediate success crosses atomic groups but stays inside calls and assertions.
         (r"^(?>Book(*ACCEPT))Z$", "Book"),
@@ -286,7 +310,13 @@ def invalid_patterns():
 
 
 def quote(s):
-    return json.dumps(s, ensure_ascii=False).replace(r"\b", r"\u0008").replace(r"\f", r"\u000c")
+    # Preserve escaped pattern text such as \b. Literal control characters and
+    # Unicode line separators must be escaped in MoonBit source.
+    return '"' + "".join(
+        f"\\u{ord(c):04x}" if ord(c) < 32 or c in "\u0085\u2028\u2029"
+        else json.dumps(c, ensure_ascii=False)[1:-1]
+        for c in s
+    ) + '"'
 
 
 version_text = c.create_string_buffer(128)

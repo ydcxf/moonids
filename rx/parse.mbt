@@ -139,10 +139,19 @@ fn Parser::space(self : Parser) -> Unit raise RegexError {
       break
     }
     if c == '#' {
-      while self.peek() is Some(k) && k != '\n' {
+      while self.peek() is Some(k) {
+        let width = self.modes.newline.width(
+          k.to_int(),
+          k == '\r' && self.chars.get(self.pos + 1) == Some('\n'),
+        )
+        if width > 0 {
+          self.pos += width
+          break
+        }
         self.pos += 1
       }
-    } else if c is (' ' | '\n' | '\r' | '\t' | '\u000c') {
+    } else if c.to_int()
+      is (9..<=13 | 32 | 0x85 | 0x200e | 0x200f | 0x2028 | 0x2029) {
       self.pos += 1
     } else {
       break

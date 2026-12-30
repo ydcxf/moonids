@@ -86,6 +86,18 @@ def add_cases(c):
             [b"Book"],
             [b"List"],
         ),
+        (
+            "leading_assertion_equals",
+            r'pcre:"/(*pla:Book=)Book=/";',
+            [b"Book="],
+            [b"Book"],
+        ),
+        (
+            "atomic_equals",
+            r'pcre:"/(*atomic:A=B)/";',
+            [b"A=B"],
+            [b"A-B"],
+        ),
     ]
     for i, (title, options, pos, neg) in enumerate(cases):
         port, sid = 9550 + i, 930001 + i
